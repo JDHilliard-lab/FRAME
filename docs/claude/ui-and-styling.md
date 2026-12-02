@@ -77,9 +77,15 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   headless test processes alive).
   **Declared near the TOP of app.js, right after `_checkBuildPairing`**, so nothing reads
   `NAV_STEP_TIPS` or `_navBadgeTimer` in the TDZ.
+- **EVERY BOLD NAME IN THE HELP REFERENCE IS A REAL CONTROL (21.18, `test_help_names_real_2118`)**: searched
+  in index.html and app.js OUTSIDE `HELP_REFERENCE_DATA` (Help matching itself hid renames). Prose goes on
+  that test's PROSE list on purpose; the version history is exempt.
 - **THE GUIDED TOUR IS READ-ONLY AND ITS STEPS ARE DATA (`FRAME_TOUR`, `startTour`,
   `endTour`, `_tourGo`, `_tourTarget`).** Step = `{ch, view, target, prep, title, body}`;
-  `prep` may only NAVIGATE. `test_guided_tour` fails on a pushed undo or changed
+  `prep` may only NAVIGATE. A step may also SHOW a dialog (21.16: `prep` opens it with nothing to
+  apply, `leave` closes it; `_tourLeaveStep` runs in `_tourGo` before the next prep and in `endTour`),
+  e.g. the frame set picker (`_tourShowSetPicker`) and the frame library (`_tourShowFrameLibrary`, 21.17;
+  `_fbPick` refuses while `_tourIsOpen()`). `test_guided_tour` fails on a pushed undo or changed
   row/wall/plan/deck setting, excepting only the defaults viewing seeds (`pageThemes` entry,
   `hiddenDims`, `frameRec`). A click-eating blocker plus a window CAPTURE keydown swallow
   input; the spotlight is a box-shadow hole in the dimming.
@@ -130,11 +136,19 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   (3) `#alignModal` is NOT a `.frame-modal` (no scrim, `pointer-events:none`; the shell
   would eat clicks on the wall). `test_modal_shell.js` is plain Node reading source; a
   `new RegExp('…\s…')` built from a string loses its backslash there. Use `indexOf`.
-- **THREE BLUE TOKENS.** `--accent` (#3a86ff) brand: nav tabs, primary buttons.
-  `--ui-active` (#6a6aff) "control is ON": tab pills, toggles, progress, drag handles.
-  `--selected` (#2196f3) "object on the drawing/page is selected" (frames, context blocks,
-  glazing all use it). `--warn` (#c98a2e) is amber. Never a raw fallback blue inside
-  `var(--accent, …)`.
+- **A WHITE PAGE PREVIEW TAKES `--sheet-edge` / `--sheet-shadow` (21.11)**, not `--border-color`: the light
+  theme's hairline is near-white, so a page on a white panel vanished. Dark keeps the plain border.
+  Used by the Workbench page, the template preview card and unselected rail thumbnails.
+- **ONE EMPHASIS, INK AND PAPER (21.10, the gallery pass; aligned with the Farmboy site, the Ford catalogue,
+  the Artist portal).** `--accent` and `--ui-active` are ONE colour per theme: paper `#f4f2ee` on the dark theme,
+  ink `#1d1b18` on the light. Text and icons on an accent fill read **`--on-accent`** (`#141414` dark, `#fff`
+  light), NEVER `#fff`/`white`: white on paper is invisible. `test_gallery_pass_2110.js` scans every CSS rule
+  and every app.js line that sets an accent fill. `--selected` (#2196f3) stays blue: "object on the drawing is
+  selected" (frames, context blocks, glazing). `--warn` (#c98a2e) is amber. Corners 0 to 2px (`--r-*` rung
+  names kept, values flattened; `test_scale_ladders`). `--bg-input` / `--btn-secondary` equal the panel so
+  inputs and buttons read as hairline outlines yet stay opaque in popups. Section labels are small spaced caps
+  in `--ui-font` on a 1px rule; Druk only for view tabs and big names. Never a raw fallback inside
+  `var(--accent, …)` other than the accent itself.
   **Light theme chrome is monochrome**: `.light-theme` overrides `--accent`, `--ui-active`,
   `--btn-primary` to near-black; surfaces warm off-white, `--bg-input` pure white.
   `--selected` is NOT overridden: every on-canvas outline, handle, grip, marquee and
@@ -229,6 +243,35 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   + Add Item (primary), Duplicate, Delete, then Edit / Import / Export menus on the shared
   `_frameMenu`. Menu labels keep the old button wording (Help names them). A new dashboard
   action goes in a menu, not a new button; `test_dash_toolbar_menus` pins six controls.
+- **UI SIZE ZOOMS THE CHROME, NEVER A DRAWING (20.91, `UI_SIZES`, `setUiSize`, `_uiSizeApply`,
+  `_uiSizeFitNav`).** Settings > Display, per computer (`frameUiSize`). `html[data-ui-size]`
+  plus `--ui-zoom` drive CSS `zoom` on the panels, rails, docks, deck bar and dialog cards (capped
+  to the window with `!important` max sizes). NEVER `#scrollArea`, `#wall` or `#dsCenter`: a
+  root font bump would also grow drawing numbers, which feed captures and exports. The header
+  gets `--ui-zoom-nav`, only as much as the window fits. Not on `.phone`. A new panel joins the
+  selector list in style.css; `test_ui_size` fails if a drawing surface lands inside one.
+  **Some chrome is put back at 1 (21.23):** `.preview-container` (the Items frame preview measures its box
+  with getBoundingClientRect, zoomed, then sizes the frame in panel px, zoomed again: Large drew it 1.15x too big) and
+  `#dsProjRight` (the Workbench), via `zoom: calc(1 / var(--ui-zoom, 1))`. `_wbFit` multiplies the tab's clientHeight by
+  the zoom since the bench is in real px. Anything that measures with getBoundingClientRect and writes px back inside a
+  zoomed panel has the same double-zoom bug: put it back at 1 or divide by the zoom.
+- **NO PIECE CARD; THE WALL HAS A CORNER READOUT (21.09, `_elevReadoutSync`, `_elevReadoutHtml`, `_elevReadoutPlace`).**
+  The 20.93 card (`_pieceInspectorInto`, `#pieceInspectorElev`) is gone from both the Elevation side panel and
+  Deck Studio. What is selected reads as ink on the drawing board in `#scrollArea`'s bottom-left corner: one
+  frame (code, letter, size, centre AFF = `y + h/2` since frame y is from the floor, x from left, frame, mat,
+  location, title, artist, Change frame / Details), several (count, letters, overall span), none (the wall).
+  `#elevReadout` is `position:fixed` off `#scrollArea`'s rect (ResizeObserver), a child of `#view-elevation`
+  and OUTSIDE `#export-wrap`, so nothing exported carries it. `pointer-events:none` except its links. Synced at
+  the top of `drawElevAll` and by `_pieceRefreshAll` (after a frame pick). Sizes are edited in Items, not here.
+- **EVERYDAY FIELDS FIRST (20.94, `data-detail="more"`, `html.ui-simple`, `_uiDetailApply`, `toggleUiDetail`).**
+  A rarely-touched field is TAGGED, never removed (every reader still finds the input); `!important` beats the
+  inline `display` product logic writes. Default simple, per computer (`frameUiDetail`). Switches: the Frame
+  Dashboard bar (`#dashDetailToggle`) and Settings > Display (`#uiDetailAll`). Tag a new production field rather
+  than adding another fold.
+- **THE VIEW TABS ARE A SWITCHER (20.95, `NAV_VIEW_KEYS`).** No dividers; Alt+1/2/3 = Deck / Frame Dashboard /
+  Elevation by `e.code` (Option+digit types a character on a Mac; Cmd/Ctrl+digit is the browser's). Skipped while
+  typing, with a `.frame-modal` open, in `html.focus-edit` and on the phone. Names unchanged on purpose: the phone's
+  Deck / Items / Walls is a vocabulary decision for the team, not a styling one.
 - **ONE SETTINGS GEAR (18.47): `#appSettingsBtn` -> `openAppSettings(tab)`**, in every
   view (no `data-views`). Tabs `APP_SETTINGS_TABS`: `units` (`_unitControlsInto`), `fx`
   (`_frameFxInto`), `elev` (hands off to `openPrecisionModal`, closing Settings first).
@@ -355,3 +398,16 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   .webm/.mp4 requests. These WebM files have no seek index, so don't grab frames by seeking (peek.js is flaky past the
   first seconds). Re-record when a clip's screens change; a missing control stops it with `not found:`. Test
   `tests/test_help_videos.js`.
+- **THE NEXT STEP IS IN THE HEADER (21.01, `#nextStepHost`).** `_syncNextStep` appends to it (body on the phone).
+  It never stretches (`_uiSizeFitNav` sums the header's children); narrow windows drop All steps / Tour, then it.
+  The UI-size zoom rule targets `body > #nextStep` only, or the header bar would be zoomed twice.
+- **VIEW TAB NAMES (21.01): Deck / Items / Walls.** Tooltips keep "the Frame Dashboard" / "the Elevation view".
+
+- **AN ICON TAB CAN CARRY ITS NAME UNDER IT (21.20, `.tab-captioned` + `.tab-cap`)**: Deck Studio's view tabs and the
+  Settings tabs. Keep `title` and `aria-label` too.
+- **ONE SETTINGS WINDOW, ONE SIZE (21.24, `openAppSettings`, `_elevGridHome`).** The card is
+  `min(1180px, 96vw)` x `min(660px, 90vh)` on every tab (`#appSettingsCard`; `#appSettingsBody` scrolls). The
+  Elevations tab BORROWS `#precisionModal .es-grid` (every drafting id lives there; never copy it, ids would
+  duplicate) after `openPrecisionModal(true)` seeds it. `_elevGridHome()` puts it back (and pushes one history step)
+  on tab change and on any close: the modal's `remove` is wrapped, because Done, Escape and the backdrop all end in
+  `m.remove()`. `openPrecisionModal()` with no argument opens Settings on Elevations; `#precisionModal` is never shown.

@@ -147,6 +147,75 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   `_dsJumpToElevation` (records the return trip). Presentation layout sits above Page
   appearance: appearance is BUILT first (branches return early) and moved by
   `_dsMoveAppearanceAfter`, never rebuilt.
+- **THE DECK'S SPEC LAYOUT IS ON THE PROJECT TAB (21.01, `_dsSwitchDeckMode`, `DS_DECK_MODES`, `_dsDeckModeInto`,
+  `_dsDeckModeLine`).** Per piece / Group A/B/C / Install guide sits under Presentation type (`_dsRenderPresetBar`);
+  a page's panel shows one line with Change (jumps to the Project tab). Never put the mode buttons back on the page
+  panel. ONE "Apply changes to" on install/breaker panels: `_dsNoteSizeSliders` reads `_igPanelScope` at commit
+  (`pageOnlyNow`), it has no row of its own. Installation notes are a `<details>` (`#igNotesFold`, `_igNotesOpen`).
+  Tick-box labels in `#dsTools` are sentence case via a scoped `label:has(> input)` rule: the global `label` rule is
+  for field captions.
+- **FOOTER & BRANDING (`#dsProjFooter`) LIVES UNDER THE WORKBENCH (21.12)**, as the last child of
+  `#dsProjRight` with class `wb-foot`, its three parts in `.ds-foot-cell`s side by side, so the settings
+  column fits without scrolling. On touch the bench is hidden, so it stays in the settings column.
+  `_dsDeckFooterInto` writes into the current cell (`tgt`), never straight into `host`.
+- **THE PROJECT TAB'S RIGHT COLUMN IS A WORKBENCH, NOT A PAGE PREVIEW (21.02, `_wbBuildInto`, `WB_KINDS`, `WB_SETTINGS`,
+  `_wbStyleInto`, `_wbNumberSettings`, `_wbTagsInto`).** Style at a glance (type slots as they print) above one tab per
+  AUTOMATED page kind (spec, group, breaker, install, floorplan, frames); hand-made pages are not on it. Old names kept
+  (`_dsRenderCoverPreview`, `_dsPreviewSections`, `#dsProjCoverPrev`) because Type defaults, the footer and the font hook
+  call them. A tag's number IS a `WB_SETTINGS` key; numbers 1 to 5 are badged on the left by `_wbNumberSettings`, re-run
+  at the end of every left-column builder (`_dsRenderPresetBar`, `_dsTypeDefaultsInto`, `_dsDeckFooterInto`) or a redraw
+  drops them. An unticked kind stays, dimmed (`excluded`); a kind the deck has none of is dimmed too (`_wbInDeck`).
+- **THE PER-PIECE PANEL IS THREE GROUPS ON ONE SCREEN (21.06, `_dsPanelGroup`).** ON THIS PAGE (Show on page
+  ticks in two columns, Long wall drawing, Add text box), PAGES (breaker switch, Share a page with, catalogue
+  Options folded), WHOLE DECK (deck layout line, Units), Page appearance folded last. Not sticky. No piece card
+  (Edit in Items on the SPEC line). `_dsUnitPagesInto(host, desc, parts)` draws a subset for the groups; left
+  out, the group page panel still gets one block. The breaker is `_dsSwitch` (.lg-switch); scope and options
+  render only while on, and `_dsBreakerToggleInto` returns early when the row exists. Revert to live preview
+  is gone (the live render IS the built one).
+- **POINT AT A CONTROL, ITS PART IS OUTLINED (21.06, `_dsSlotHiSet`).** Controls carry `data-slot-hi` (frame,
+  plan, elev, spec); one document mouseover outlines matching rects. The drawers record parts with
+  `_specSlotMark(doc, ...)` beside every `SAMPLE.mark`, and `_specSwatchBox` records a reserved box.
+  **THE PICTURE CARRIES ITS RECTS:** `renderSpecPageCanvas` sets `cv._rects`; the centre page keeps them as
+  `page._rects` (`_dsBuiltRects` for a built picture), and `_dsPageRects` prefers them over the shared maps,
+  which a stray render of the same key could overwrite with another layout.
+- **CHANGE IT ON THE PAGE (21.05, `_dsArtHotspots`).** Every piece in `_specArtRects` gets a hover layer on a
+  spec page: Change frame (`selectDashRow` + `openFrameBrowser`, not for flat graphics or sourced objects) and
+  Replace / Add image (`_dsPlaceArtFile`, the one image path the drop also uses). The layer is
+  `pointer-events:none` and lit by the PAGE's mousemove / dragover (`_dsArtHotLight`), so close-up drags and
+  annotation tools still reach the page; only the buttons take clicks. Laid by `_dsPlanBacklinks`, which runs on
+  every path (built image, fresh render, render landing). The deck piece panel drops size and the frame row.
+- **ART RECTS RIDE THE DOC, NEWEST RENDER WINS (21.05).** `_specArtRectAdd(id, x, y, w, h, doc)` pushes onto
+  `doc._artRects` (opened by `_specPlanRectsBegin`, committed with the plan rects). `_specPlanRectsCommit` refuses
+  a render that STARTED before the one already committed (`_rectSeq`): a thumbnail awaiting a wall capture
+  finished last and filed the pre-edit layout. Doc goes LAST in the signature because tests stub the first five.
+- **NO BLANK BEAT ON A REDRAW (21.05, `_dsBuiltPicInto`).** A new `<img>` paints nothing until decoded, and one
+  edit rebuilds the centre 2-3 times. Same src: move the element on screen. New src: old under new, old removed
+  on `decode()`. Headless Chrome decodes synchronously, so no screenshot shows the flash; test the element reuse.
+  **ONE SCREEN, NO SCROLLING (21.04, `_wbFit`).** The bench is sticky and `_wbFit` sets its height to the Project
+  tab's visible height, then sizes `#wbStage` to fit beside the list at 936:540 (the canvas is CSS-scaled, so a
+  resize never re-renders). The page and `#wbShapes` share `#wbBench`; Style and How it connects are VIEWS
+  (`_wbView`, `_wbSetView`), never sections stacked above the page. `_wbShowView(root)` takes the column while it
+  is being built (it is not in the page yet). Under 820px wide the list goes under the page (`.wb-narrow`).
+  **EVERY TAB DRAWS THE SAMPLE PROJECT, NEVER THE DECK'S PAGE (21.03, `_wbRenderSample`).** One salon (ART.001 A-E,
+  `SPEC_TPL_DEMO_SALON`) in real library mouldings (`WB_SAMPLE_FRAMES`, paths checked on disk by
+  `test_workbench_sample`), painted art (`_wbArtUrl`), on a drawn plan (`_wbPlanCanvas`, pins `WB_SAMPLE_PINS`). It brings
+  its own wall and plan and never reads or writes the project. Spec/group go through the REAL drawers with `ctx.sample`
+  (only a `_tplSwatch` descriptor can carry one): the real wall thumbnail, plan crop and moulding photos where a card
+  draws grey boxes. **Trap: `_manual` sends every page to the SET drawer**, so the per-piece sample pins its layout with
+  `_tplFixed` (`_wbSampleDesc`). Floorplan and frames hand sample data to their real drawers (`_drawFrameRecPage` takes
+  `pageArg.cfg`, which is how the frames tab steps 1 to 4 columns without writing the deck's). Breaker/install are
+  composed (`_wbDrawWallPage`) from the real title, footer, `renderElevationToCanvas` and `_drawPlanCropMarks`: change
+  what a real breaker prints, change the sample. Tags sit on what the drawing reported (`S.mark(name, x, y, w, h)`,
+  `at`/`fx`/`dx` on the tag); a tag whose part is not drawn is dropped with its line. 8 and 9 are content sources
+  (Floorplan pins, Items), listed with Walls (7) under How the pages connect (`WB_SOURCES`).
+- **A BREAKER'S LAYOUTS ARE AN OVERVIEW, NOT BUTTONS (21.00, `IG_BREAKER_LAYOUTS`, `_igLayoutOverview`, `_igLayoutSketch`).**
+  20.97 put eight picture buttons in the panel; Jordan: "an overview of what you could do, not actual buttons ...
+  adds to the clutter". The panel keeps the Layout dropdown; `#igLayoutsLink` opens a read-only sheet (sketch, the
+  controls that make it, the current one marked). Do not make the cards clickable or move them back into the panel.
+  The sketch follows the renderer's rules: change where the renderer puts something, change the sketch.
+  **A PANEL CHANGE BUILDS THE PAGE (`_igPanelRedraw`), never `_dsPriorityRerender` beside `_dsRenderCenter`:**
+  the thumbnail job raises `_igNoCapture` for its whole run, so the centre's render lost its capture and sat
+  on "Updating this elevation drawing...".
 - **LETTER LEGEND.** Three ticks `legendDims` / `legendArt` / `legendCode` (art dims default
   OFF, others ON), sizes via `_rowOpeningAndPrint`; the letter rides whichever line comes
   first and sits in its own column (`IG_LEG_LETTER_W`). Numbers go through
@@ -491,6 +560,21 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
 - **`silent` MUST REACH THE PRIME.** `_dsBuildPage(silent)` must pass it into
   `_elevPrimeCaptures`, or an automatic refresh pops the render modal whenever the cache
   was dropped.
+- **A WALL IS EDITED WHERE IT IS SHOWN (20.92, `_dsEditWallInPlace`, `_focusEditBegin` / `_focusEditEnd`,
+  `html.focus-edit`, `#focusEditBar`).** Same trip as `_dsJumpToWall` / `_dsJumpToElevation` plus focus mode: tabs
+  dimmed, rail / Back bar / next-step hidden, Done bar centred under the wall (`FOCUS_EDIT_BAR_ROOM` comes off
+  the fit height, screen only, never in an export). `switchView` to any other view and `_takeReturnTrip` both
+  end it silently. The big drawing on a breaker / install page is a rect with `big` + `noLink` (all three
+  drawing branches of `_drawInstallGuidePage`): DOUBLE-click only, mousedown passes through (drawing tools and
+  deselect), and `_linkSpecPlanRects` skips it so the PDF gains no link. Small thumbnails keep one click.
+- **NO FLASH WHILE A PAGE UPDATES (21.00, `_dsCenterPrevPic`).** A redraw of the SAME page (`data-ds-key`) carries
+  its current picture over as the placeholder, and an incomplete render (capture pending) is not swapped in while a
+  page build is queued (`_dsPreviewQueued` / `_dsPreviewTimer` / `_elevPrimeActive`); the build swaps the real one in.
+- **THE CENTRE PAGE RE-FITS TO ITS SPACE, NOT ONLY THE WINDOW (20.98, `_dsCenterRefit`, `_dsCenterFitW`).**
+  `_dsRenderCenter` falls back to 760px when `#dsCenter` measures nothing, so a render while the deck is hidden
+  drew a small page that stayed (Done from focus mode). A ResizeObserver on `#dsCenter` and a check after
+  `_takeReturnTrip` redraw when the drawn width is not the fit; never while hidden or under a text cursor.
+  Keep `_dsCenterFitW` in step with the fit at the top of `_dsRenderCenter`.
 - **THE JUMP BETWEEN A BREAKER PAGE AND ITS WALL REMEMBERS WHERE IT CAME FROM**
   (`_dsJumpToElevation` / `_takeReturnTrip`, `#elevReturnBar`). Return point is the page
   KEY, never `_dsIndex`. `_takeReturnTrip` calls `_dsRefresh()` BEFORE `_dsRestoreSel`.
@@ -759,3 +843,15 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   its own (`test_new_page_takes_template_name`).
 - **Presentation layout is deck-wide** and its label says "(whole deck)"; a set whose own One page /
   Page per piece differs from the deck says so under the set (`#dsUnitOverrideNote`).
+- **TIMELINE DATES ARE A SWITCH (21.19, `editorialContent.timelineDates`, `_tlDatesOn`).** Every renderer reads dates
+  through `_timelineNotes(i)`, which is empty while the switch is off; the panel reads `_tlNoteRows(i)` (raw) and
+  writes `_tlWriteNotes`. Unset means on iff any stage has a date (old projects). Turning on writes TBD into empty
+  stages; `_timelinePreflight` warns while one reads TBD. The panel is `_tlPanelPillsInto`: Style and type folded,
+  one card per stage, the stem select beside the approvals. 737 off / 776 on, against 777 of room at 1900x930 (21.20, after the captioned view tabs). What happens has a quick-pick menu (`_tlWhatChoices`: the stage approvals, then `TL_WHAT_CHOICES`). NEVER A NATIVE DATALIST (21.21): Chrome filters it by the typed value, so a TBD date offered only TBD; the date is a `.tl-date-btn` opening `_frameMenu`, and `.frame-menu` scrolls past the screen height.
+- **A PAGE PANEL FITS ON ONE SCREEN (21.22): measure, then fold, inline or move to a ?; never remove.** At 1900x930
+  the room is 777 (`#dsTools.clientHeight` vs `#dsToolsPageBody.scrollHeight`): install 738, catalogue breaker 756,
+  catalogue spec 776. Install/breaker sliders are one `.ig-slider-row` (84px `.ig-slider-lbl` so tracks align);
+  Detail and Close-up controls sit on their `secLbl` line; Show on this page is `#igShowFold` (closed, session
+  `_igShowOpen`, chip `#igShowCount`; a close-up page forces it open). A breaker page's head calls
+  `_dsUnitPagesInto` with `{label, breaker}` only: Long wall and Share a page change the SPEC page. Text boxes' placeholder
+  sentence and the breaker explanation are on their ?. Adding a row to one of these panels: remeasure.

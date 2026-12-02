@@ -38,7 +38,7 @@
          anything driven by a new CSS rule is simply absent. That is exactly how the
          gradient-painted dashes went missing on screen while still exporting fine
          from the JS side. -->
-    <link rel="stylesheet" href="style.css?v=20.87">
+    <link rel="stylesheet" href="style.css?v=21.25">
 </head>
 <body>
 <!-- BOOT COVER (18.17): the first thing painted, so the dashboard behind it never flashes
@@ -57,6 +57,8 @@
         <!-- Three fixed view tabs, built by renderNavTabs. Individual walls are
              NOT here — they're in the wall rail inside #view-elevation. -->
         <div class="nav-tabs-fixed" id="nav-tabs-fixed" role="tablist" aria-label="Views"></div>
+        <!-- 21.01: the next step lives here (_syncNextStep), not floating over the page. -->
+        <div class="next-step-host" id="nextStepHost"></div>
 
         <div style="margin-left: auto; display: flex; gap: 8px; align-items: center; flex-shrink: 0;">
             <!-- Two icons, one shown at a time by a rule in style.css, the same swap
@@ -179,20 +181,10 @@
                         <div id="dash-frame-visual" class="frame-vis frame-vis-image" style="position:relative;">
                             </div>
                     </div>
-                    <div class="dash-toolbar" style="width:100%; margin-bottom:0; flex-shrink: 0; display:flex; gap:5px; flex-wrap:nowrap; align-items:center;">
+                    <div class="dash-toolbar" style="width:100%; margin-bottom:0; flex-shrink: 0; display:flex; gap:5px; flex-wrap:nowrap; align-items:center; justify-content:flex-end;">
                         
-                        <div style="display: flex; gap: 4px; align-items: center; flex: 1.6 1 0; min-width:0;">
-                            <div style="position: relative; flex: 1; min-width:0;">
-                                <select id="dashPushSelector" class="action-btn btn-secondary" style="font-size: var(--fs-70); justify-content: space-between; padding: 0 8px; width: 100%; -webkit-appearance: none; appearance: none; cursor:pointer;">
-                                    <option value="">-- Push to Wall --</option>
-                                </select>
-                                <svg class="svg-icon" style="width:12px; height:12px; position:absolute; right:8px; top:7px; pointer-events:none;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                            </div>
-                            <button class="action-btn" style="width:auto; font-size: var(--fs-70); padding: 0 9px; flex-shrink:0;" onclick="pushFrameToElevation()">Send</button>
-                        </div>
-                        
-                        <div style="width: 1px; height: 20px; background: var(--border-color); margin: 0 1px; flex-shrink:0;"></div>
-
+<!-- 21.15: Push to Wall and Send removed. + Add Wall hangs a code on its own wall (a wallcovering
+                             gets an EGD wall sized to it), and Add frames on a wall adds pieces to it. -->
                         <button class="action-btn btn-secondary" style="flex: 0 0 26px; padding:0;" title="Download Frame PNG" onclick="exportDashNativePNG()">
                             <svg class="svg-icon" viewBox="0 0 24 24"><path d="M12 15V3M7 10l5 5 5-5M3 19h18"/></svg>
                         </button>
@@ -231,13 +223,15 @@
                         <button class="action-btn" style="width: auto; padding: 4px 8px; font-size: var(--fs-60); background: #ffc107; color: #000; border:none;" onclick="detachDashRow()">Detach to New Spec</button>
                     </div>
 
+                    <!-- EVERYDAY FIELDS FIRST (20.94, _uiDetailApply): production fields wait behind one switch. -->
+                    <div class="dash-detail-bar" id="dashDetailBar"><span id="dashDetailLbl">Everyday fields</span><button type="button" id="dashDetailToggle" onclick="toggleUiDetail()" title="Show every field: quantity, sector, frame depth, rabbet, opening, bleed, print file, hardware and notes. Remembered on this computer.">Show all fields</button></div>
                     <div class="section-title" onclick="toggleDashSection('sec-meta', this)">Item Metadata <span><svg class="svg-icon" style="width:10px; height:10px;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg></span></div>
                     <div id="sec-meta" class="collapsible-section open">
                         <div class="grid-custom-meta">
                             <div><label>Item Code</label><input type="text" id="m_itemCode" onchange="_codesCommitFormId(this)" onkeydown="if(event.key==='Enter')this.blur()" title="The number sets the order everywhere. Type a number to move it there."></div>
                             <div><label>Image Code</label><input type="text" id="m_imageCode" oninput="syncDashAndCalculate()"></div>
                             <div><label>Level</label><select id="m_level" onchange="_codesLevelEdited()" title="Which floor plan this piece is listed under in the deck"></select></div>
-                            <div><label>Qty</label><input type="number" id="m_qty" oninput="syncDashAndCalculate()" disabled title="Auto-Calculated by Elevations"></div>
+                            <div data-detail="more"><label>Qty</label><input type="number" id="m_qty" oninput="syncDashAndCalculate()" disabled title="Auto-Calculated by Elevations"></div>
                         </div>
                         
                         <div class="grid-row-2">
@@ -256,7 +250,7 @@
                                 </select>
                             </div>
                             <div><label>Location</label><input type="text" id="m_location" oninput="syncDashAndCalculate()"></div>
-                            <div><label>Sector</label><input type="text" id="m_zone" oninput="syncDashAndCalculate()" onchange="_codesZoneEdited()" placeholder="e.g. 16" title="The code pattern's {zone}: the client's sector, zone or area"></div>
+                            <div data-detail="more"><label>Sector</label><input type="text" id="m_zone" oninput="syncDashAndCalculate()" onchange="_codesZoneEdited()" placeholder="e.g. 16" title="The code pattern's {zone}: the client's sector, zone or area"></div>
                         </div>
 
                         <!-- ARTWORK (19.10). Added from the PREVIEW: its empty opening is a button
@@ -298,8 +292,8 @@
                                 </div>
                             </div>
                             <div class="frame-dim-cell"><label title="Visible frame face width">Fr. W</label><input type="number" step="0.125" id="fW" oninput="syncDashAndCalculate()"></div>
-                            <div class="frame-dim-cell"><label title="Total profile depth front-to-back">Fr. H</label><input type="number" step="0.0625" id="fHeight" oninput="syncDashAndCalculate()" placeholder="depth"></div>
-                            <div class="frame-dim-cell"><label title="Depth of L-pocket where art sits">Rabbet</label><input type="number" step="0.0625" id="rabbetDepth" oninput="handleRabbetChange()" placeholder="depth"></div>
+                            <div class="frame-dim-cell" data-detail="more"><label title="Total profile depth front-to-back">Fr. H</label><input type="number" step="0.0625" id="fHeight" oninput="syncDashAndCalculate()" placeholder="depth"></div>
+                            <div class="frame-dim-cell" data-detail="more"><label title="Depth of L-pocket where art sits">Rabbet</label><input type="number" step="0.0625" id="rabbetDepth" oninput="handleRabbetChange()" placeholder="depth"></div>
                             <!-- 20.85: a Sourced Object's depth, front to back. Shown in place of the
                                  three frame boxes, which an object does not have. -->
                             <div class="obj-dim-cell" style="display:none;"><label title="How far the object stands out from the wall, front to back">Depth</label><input type="number" step="0.125" id="m_objDepth" oninput="syncDashAndCalculate()" placeholder="D"></div>
@@ -309,7 +303,7 @@
                              Frame Style section so all dimensions stack together at the top.
                              The IDs (disp_openW, disp_openH, m_bleed, printFileDisplay) are
                              unchanged so existing JS lookups by ID keep working. -->
-                        <div class="grid-custom-bleed" id="bleedSettings" style="margin-top: 4px;">
+                        <div class="grid-custom-bleed" id="bleedSettings" data-detail="more" style="margin-top: 4px;">
                             <div><label>Open W</label><div class="calc-box calc-box-blue" id="disp_openW">0</div></div>
                             <div><label>Open H</label><div class="calc-box calc-box-blue" id="disp_openH">0</div></div>
                             <div><label>Bleed</label><input type="number" step="0.125" id="m_bleed" value="0.25" oninput="syncDashAndCalculate()"></div>
@@ -569,8 +563,8 @@
                         </div>
                     </div>
 
-                    <div class="section-title" onclick="toggleDashSection('sec-notes', this)">Hardware & Notes <span><svg class="svg-icon" style="width:10px; height:10px;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg></span></div>
-                    <div id="sec-notes" class="collapsible-section open">
+                    <div class="section-title" data-detail="more" onclick="toggleDashSection('sec-notes', this)">Hardware & Notes <span><svg class="svg-icon" style="width:10px; height:10px;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg></span></div>
+                    <div id="sec-notes" class="collapsible-section open" data-detail="more">
                         <!-- Row 1: Glass / Mount / Hardware. After Frame Code + Frame Color
                              moved up to the Frame Style section, this row consolidates the
                              three print/install descriptors that were previously split
@@ -610,11 +604,12 @@
                     <div id="elevReturnBar" style="display:none;"></div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                         <input type="text" id="elev-title-input" value="Elevation Editor" style="margin: 0; font-size: var(--fs-105); color: var(--text-strong); font-weight: bold; border: none; background: transparent; padding: 0; outline: none; border-bottom: 1px dashed var(--border-color); flex: 1;" onchange="updateElevationNameFromInput(this.value)">
-                        <!-- Duplicate-wall button. Clones the current elevation into a
-                             new tab inserted right after this one. Useful for showing
-                             layout variations to clients without losing the original. -->
-                        <button class="icon-btn" id="dupElevBtn" onclick="duplicateCurrentElevation()" title="Duplicate this wall" style="margin-left: 6px; flex-shrink: 0;">
-                            <svg class="svg-icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                        <!-- Copy-wall button (21.25). Says which mode the wall is in (Copy wall, + Option,
+                             Copy option) and opens openCopyWallChooser, which asks what the
+                             copy is for: a layout variation, the same art at another location,
+                             or catalogue options. -->
+                        <button class="icon-btn dup-elev-btn" id="dupElevBtn" onclick="openCopyWallChooser()" title="Copy this wall: a layout variation, the same art at another location, or catalogue options" style="margin-left: 6px; flex-shrink: 0;">
+                            <svg class="svg-icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2"/></svg><span class="dup-lbl">Copy wall</span>
                         </button>
                     </div>
 
@@ -828,14 +823,19 @@
                 </div>
                 <div class="elev-tabpane" data-elevtabpane="guides" style="display:none;">
                     <div id="elev-sec-layout" class="elev-guides-pane">
-                        <div class="section-title section-title-static">Layout Guides</div>
+                        <!-- SHOW GUIDES IS A SWITCH ON THE HEADER (20.89, _elevGuidesMasterSync). It was a bright full-width
+                             bar reading "My guides off" while lit, the loudest thing in the panel and ambiguous about
+                             whether guides were on. A switch shows the state; G flips it. Same toggleMyElevGuides. -->
+                        <div class="section-title section-title-static lg-head">Layout Guides
+                            <button type="button" class="lg-switch on" id="myGuidesToggle" role="switch" aria-checked="true" onclick="toggleMyElevGuides()" title="Show guides (G): off hides every guide, on brings back exactly the ones you had on (remembered in the project)"><span class="lg-switch-lbl" id="myGuidesLbl">Show</span><span class="lg-switch-track"><span class="lg-switch-knob"></span></span></button>
+                        </div>
                         <!-- LAYOUT GUIDES IN THREE FOLDABLE GROUPS, EACH ICON CAPTIONED. Sixteen bare icons in
                              three unlabelled rows meant hovering every one to find the right one, which
                              is the opposite of a tool a new designer can pick up. Grouped by what the
                              button DOES (measure / name / show), captioned so it reads without a hover;
                              the tooltip still carries the full sentence. Fold state is remembered per
                              machine (_elevGuideGroupsInit). -->
-                        <details class="lg-group" data-lg="dims" open><summary>Dimensions</summary>
+                        <details class="lg-group" data-lg="dims" open><summary>Dimensions<button type="button" class="lg-sum-btn" id="resetDimPosBtn" onclick="event.preventDefault(); event.stopPropagation(); resetDimOffsets(true)" title="Reset dimension positions: put any dimension you dragged or hid on this wall back where it started"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button></summary>
                         <div class="layout-guides-grid lg-captioned">
                             <button class="layout-guide-btn toggle-status active" id="wallDimToggle" title="Wall Dimensions — show/hide overall wall width &amp; height dimensions" onclick="toggleWallDims(this)">
                                 <svg class="svg-icon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="11" fill="none"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
@@ -865,14 +865,27 @@
                                 <svg class="svg-icon" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="none"/><rect x="8" y="8" width="8" height="8" fill="none" stroke-width="1"/></svg>
                                 <span class="lg-cap">Outlines</span>
                             </button>
+                            <!-- AUTO SPACE IS AN ACTION, NOT A SHOW/HIDE (20.86, a tile since 20.88): it adds a spacing
+                                 dimension to every gap (asking which walls) or clears them. It sits in the grid at the
+                                 same size as the toggles but never lights up: a dashed edge marks it as a one-off action,
+                                 and the caption says what the next click does (_syncMagnetBtn). -->
+                            <button class="layout-guide-btn lg-action" id="autoSpacingToggle" onclick="toggleAllSpacing()" title="Auto space: add a spacing dimension to every gap between neighbouring frames (asks which walls), or clear them. You can still connect pairs by hand with the letter chips on the Art tab.">
+                                <svg class="svg-icon" viewBox="0 0 24 24"><path d="M5 3 v7 a7 7 0 0 0 14 0 V3" fill="none"/><path d="M9 3 v7 a3 3 0 0 0 6 0 V3" fill="none"/><line x1="5" y1="6" x2="9" y2="6"/><line x1="15" y1="6" x2="19" y2="6"/></svg>
+                                <span class="lg-cap" id="autoSpacingLbl">Auto space</span>
+                            </button>
                         </div>
-                        <!-- AUTO SPACE IS AN ACTION, NOT A SHOW/HIDE (20.86): it adds a spacing dimension to every
-                             gap (asking which walls) or clears them. Among the toggles it read as one. The label
-                             says what the next click does (_syncMagnetBtn). -->
-                        <button class="action-btn btn-secondary lg-action" id="autoSpacingToggle" onclick="toggleAllSpacing()" title="Auto space: add a spacing dimension to every gap between neighbouring frames (asks which walls), or clear them. You can still connect pairs by hand with the letter chips on the Art tab.">
-                            <svg class="svg-icon" viewBox="0 0 24 24"><path d="M5 3 v7 a7 7 0 0 0 14 0 V3" fill="none"/><path d="M9 3 v7 a3 3 0 0 0 6 0 V3" fill="none"/><line x1="5" y1="6" x2="9" y2="6"/><line x1="15" y1="6" x2="19" y2="6"/></svg>
-                            <span id="autoSpacingLbl">Auto space every gap</span>
-                        </button>
+                        <!-- 20.99: how a number too big for its gap is drawn, for the whole wall. Select a
+                             number to set it on its own (the wall can mix them). -->
+                        <div class="lg-mode-row" id="dimModeRow" title="Tight gaps: when a number is too big for its gap. Leader keeps the line in the gap with the number on a thin leader; Dashed moves the line out past the pieces with dashed lines back. Picking one converts every number on this wall; select a number to change just that one.">
+                            <span class="lg-mode-lbl">Tight gaps</span>
+                            <div class="frame-tabs fit">
+                                <button type="button" class="frame-tab" data-dim-mode="leader" onclick="setDimModeAll('leader')">Leader</button>
+                                <button type="button" class="frame-tab" data-dim-mode="dashed" onclick="setDimModeAll('dashed')">Dashed</button>
+                            </div>
+                            <span class="lg-mode-mixed" id="dimModeMixed"></span>
+                        </div>
+                        <!-- 21.08: Typical gap moved to THIS WALL (_elevWallGuidesSync): it is the wall's own
+                             setting, not a guide. -->
                         </details>
                         <details class="lg-group" data-lg="labels" open><summary>Labels</summary>
                         <div class="layout-guides-grid lg-captioned">
@@ -927,18 +940,6 @@
                              one wall, not the deck: hang height, wall centre line, and a centre line
                              through a context block for art centred on furniture. -->
                         <div id="elevWallGuides" class="elev-wall-guides"></div>
-                        <!-- ONE SWITCH (20.86): MY GUIDES hides every guide and puts back exactly what was on
-                             (saved in the project). All on / off went: it also lit grid, centres and outlines. -->
-                        <div class="elev-guides-master">
-                        <button class="action-btn btn-secondary" id="myGuidesToggle" onclick="toggleMyElevGuides()" title="My guides on / off: hides every guide, then brings back exactly the ones you had on (remembered in the project)">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
-                            <span id="myGuidesLbl">My guides off</span>
-                        </button>
-                        </div>
-                        <button class="action-btn btn-secondary" id="resetDimPosBtn" onclick="resetDimOffsets()" title="Reset any manually-dragged dimension lines back to their default positions" style="width:100%; height:26px; margin-top:6px; font-size:var(--fs-60); letter-spacing:0.3px; display:flex; align-items:center; justify-content:center; gap:6px;">
-                            <svg class="svg-icon" viewBox="0 0 24 24" style="width:13px;height:13px;"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                            RESET DIMENSION POSITIONS
-                        </button>
                     </div>
                 </div>
                 <div class="elev-tabpane" data-elevtabpane="context" style="display:none;">
@@ -975,21 +976,21 @@
                         </div>
                         <div class="elev-col-icons">
                             <div class="elev-col-label item-code-header-label"><span>Item Code</span></div>
-                            <div class="elev-col-label wall-align-header-label"><span>Wall Align</span></div>
-                            <div class="elev-col-label edge-gap-header-label"><span>Edge</span></div>
+                            <div class="elev-col-label frame-col-act wall-align-header-label"><span>Wall Align</span></div>
+                            <div class="elev-col-label frame-col-act edge-gap-header-label"><span>Edge</span></div>
                             <div style="display:flex; align-items:center; justify-content:center; padding-bottom:2px;">
                                 <button class="pill-toggle pill-toggle-global" id="globalActiveToggle" title="Show / hide all frames" onclick="toggleAllElevActive()">
                                     <span class="pill-toggle-knob"></span>
                                 </button>
                             </div>
-                            <div class="elev-col-label">
+                            <div class="elev-col-label frame-col-act">
                                 <button class="elev-col-iconbtn" title="Toggle Group All — link/unlink every frame so they move together" onclick="toggleGroupAllElevFrames(event)" id="groupAllBtn">
                                     <svg class="svg-icon" viewBox="0 0 24 24" style="width:11px; height:11px; stroke-width:2.4;"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M19 9l3 3-3 3M9 19l3 3 3-3M2 12h20M12 2v20"/></svg>
                                 </button>
                             </div>
-                            <div class="elev-col-label"><span>Edit</span></div>
-                            <div class="elev-col-label"><span>Dupe</span></div>
-                            <div class="elev-col-label"><span>Del</span></div>
+                            <div class="elev-col-label frame-col-act"><span>Edit</span></div>
+                            <div class="elev-col-label frame-col-act"><span>Dupe</span></div>
+                            <div class="elev-col-label frame-col-act"><span>Del</span></div>
                         </div>
                     </div>
                     <div id="frame-controls"></div>
@@ -1155,10 +1156,10 @@
             <div style="padding:12px 18px; border-bottom:1px solid var(--border-color); display:flex; align-items:center; gap:10px;">
                 <h3 style="margin:0; font-size:var(--fs-105); color:var(--text-strong);">Deck Studio</h3>
                 <div class="frame-tabs" style="margin-left:8px;">
-                    <button id="dsTabBtnProject" onclick="_dsTab('project')" class="frame-tab frame-tab-icon active" title="Project: name, client, units and which pages are in the deck" aria-label="Project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
-                    <button id="dsTabBtnPages" onclick="_dsTab('pages')" class="frame-tab frame-tab-icon" title="Pages: every page of the deck, in order" aria-label="Pages"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="13" height="16" rx="1"/><path d="M4 7v13a1 1 0 0 0 1 1h11"/></svg></button>
-                    <button id="dsTabBtnTemplates" onclick="_dsOpenTemplateEditor()" class="frame-tab frame-tab-icon" title="Templates: edit the layout templates" aria-label="Templates"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11"/></svg></button>
-                    <button id="dsTabBtnPlans" onclick="openPlansMenu(this)" class="frame-tab frame-tab-icon" title="Floor plans: jump to a plan's page" aria-label="Floor plans"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h7M14 3v8h7M10 12v9"/></svg></button>
+                    <button id="dsTabBtnProject" onclick="_dsTab('project')" class="frame-tab frame-tab-icon tab-captioned active" title="Project: name, client, units and which pages are in the deck" aria-label="Project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="tab-cap">Project</span></button>
+                    <button id="dsTabBtnPages" onclick="_dsTab('pages')" class="frame-tab frame-tab-icon tab-captioned" title="Pages: every page of the deck, in order" aria-label="Pages"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="13" height="16" rx="1"/><path d="M4 7v13a1 1 0 0 0 1 1h11"/></svg><span class="tab-cap">Pages</span></button>
+                    <button id="dsTabBtnTemplates" onclick="_dsOpenTemplateEditor()" class="frame-tab frame-tab-icon tab-captioned" title="Templates: edit the layout templates" aria-label="Templates"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11"/></svg><span class="tab-cap">Templates</span></button>
+                    <button id="dsTabBtnPlans" onclick="openPlansMenu(this)" class="frame-tab frame-tab-icon tab-captioned" title="Floor plans: jump to a plan's page" aria-label="Floor plans"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h7M14 3v8h7M10 12v9"/></svg><span class="tab-cap">Plans</span></button>
                     <button id="dsTabBtnStyles" onclick="_dsTab('styles')" class="frame-tab" style="display:none;">Styles</button>
                 </div>
                 <span style="flex:1;"></span>
@@ -1259,9 +1260,9 @@
                     <div id="dsDockRightSlot" class="ds-dock-slot ds-dock-slot-right" style="display:none;"></div>
                     <div id="dsTools" style="width:280px; flex-shrink:0; min-height:0; border-left:1px solid var(--border-color); display:flex; flex-direction:column;">
                         <div id="dsToolsSubTabBar" class="frame-tabs fit" style="flex-shrink:0; padding:10px 10px 0;">
-                            <button id="dsToolsBtnPage" onclick="_dsToolsTab('page')" class="frame-tab frame-tab-icon active" title="Page: settings for the selected page" aria-label="Page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg></button>
-                            <button id="dsToolsBtnTemplates" onclick="_dsToolsTab('templates')" class="frame-tab frame-tab-icon" title="Templates: apply a layout to this page" aria-label="Templates"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11"/></svg></button>
-                            <button id="dsToolsBtnLayers" onclick="_dsToolsTab('layers')" class="frame-tab frame-tab-icon" title="Layers: everything on this page" aria-label="Layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"/><path d="M2 13l10 5 10-5"/><path d="M2 18l10 5 10-5" opacity="0.55"/></svg></button>
+                            <button id="dsToolsBtnPage" onclick="_dsToolsTab('page')" class="frame-tab frame-tab-icon frame-tab-named active" title="Page: settings for the selected page" aria-label="Page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><span class="ftab-cap">Page</span></button>
+                            <button id="dsToolsBtnTemplates" onclick="_dsToolsTab('templates')" class="frame-tab frame-tab-icon frame-tab-named" title="Templates: apply a layout to this page" aria-label="Templates"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11"/></svg><span class="ftab-cap">Templates</span></button>
+                            <button id="dsToolsBtnLayers" onclick="_dsToolsTab('layers')" class="frame-tab frame-tab-icon frame-tab-named" title="Layers: everything on this page" aria-label="Layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"/><path d="M2 13l10 5 10-5"/><path d="M2 18l10 5 10-5" opacity="0.55"/></svg><span class="ftab-cap">Layers</span></button>
                         </div>
                         <div id="dsToolsPageBody" style="flex:1; overflow-y:auto; padding:0 16px 16px;"><!-- per-page tools --></div>
                         <div id="dsToolsTemplatesBody" style="flex:1; min-height:0; display:none; flex-direction:column;"><!-- compact template browser --></div>
@@ -2174,6 +2175,8 @@
             <div style="grid-column:1/-1; font-size:var(--fs-60); text-transform:uppercase; letter-spacing:0.6px; color:var(--text-muted); font-weight:700; margin-top:8px;">Tools (the bar left of the wall)</div>
             <kbd class="kbd-key">V</kbd><span>Select: put the measure or context tool down</span>
             <kbd class="kbd-key">C</kbd><span>Draw a context block</span>
+            <kbd class="kbd-key">G</kbd><span>Show / hide layout guides</span>
+            <kbd class="kbd-key">Alt&nbsp;+&nbsp;1&nbsp;/&nbsp;2&nbsp;/&nbsp;3</kbd><span>Deck / Items / Walls</span>
 
             <div style="grid-column:1/-1; font-size:var(--fs-60); text-transform:uppercase; letter-spacing:0.6px; color:var(--text-muted); font-weight:700; margin-top:8px;">Measure Line Tool</div>
             <kbd class="kbd-key">M</kbd><span>Toggle the measure-line tool on / off</span>
@@ -2346,9 +2349,9 @@
      FRAME_HTML_VERSION is what this file EXPECTS. app.js compares it with
      APP_VERSION at boot and says so if the two disagree, because the query
      string alone cannot help once a browser has already cached the pair. -->
-<script>window.FRAME_HTML_VERSION = '20.87';</script>
-<script src="templates.js?v=20.87"></script>
-<script src="app.js?v=20.87"></script>
+<script>window.FRAME_HTML_VERSION = '21.25';</script>
+<script src="templates.js?v=21.25"></script>
+<script src="app.js?v=21.25"></script>
 
 </body>
 </html>

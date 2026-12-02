@@ -266,6 +266,12 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   `makeElevDraggable`. Blocks may overhang the wall; a label is dropped, not shrunk, when
   it won't fit. Context and glazing panels are built at the TOP of `initElevControls`,
   before its no-frames early return.
+- **THE COPY BUTTON ASKS WHAT THE COPY IS FOR (21.25, `openCopyWallChooser`, `_copyWallChoices`).** `#dupElevBtn`
+  carries a per-mode label (`.dup-lbl`, set in `_syncCatalogueBtn`: Copy wall / + Option / Copy option) and opens
+  the chooser; `duplicateCurrentElevation(kind)` does the work, and NO kind keeps the old per-mode default (tests
+  call it bare). Plain wall: `variation` (isVariation, qty unchanged), `again` (no flag, qty counts it), `catalogue`
+  (`_catAddOptionOfKind(idx, 'images')`). Mockup: `option`, `more` (`openCatOptionChooser`). Option: `carry`,
+  `emptyOption`, `more`. `_catAddOption` pushes history itself; do not push again.
 - **A WALL'S IDENTITY IS `elev.id`, NEVER ITS INDEX** (`_elevId`, `_elevById`,
   `_elevIndexById`, `_elevMigrateIds`). Splicing the array silently re-points stored
   indices at a different wall.
@@ -305,7 +311,8 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   `annotationStyle` (renderers hold a reference; a file missing a newer field would leave it
   undefined), then `_normalizeAnnotationStyle()` + `applyAnnotationStyleToCSSVars()` +
   `saveAnnotationStyle()`. Never trust `fontFamily` from the file; it's derived.
-- **"New elevation for this graphic"** is an option in the *Push to Wall* selector, NOT a
+- **A flat graphic's own wall is made by + Add Wall (21.15, `_placementHang` -> `_flatGraphicWall`)**;
+  Push to Wall and its "New elevation for this graphic" option were removed. Still NOT a
   side effect of the product dropdown: `loadDashDataIntoControls` calls
   `handleDashProductChange` on every row selection, so creating walls there spawns/orphans
   walls and drifts `qty` (`recalculateDashboardQuantities` counts frames). New wall is
@@ -395,11 +402,21 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   Pins: `elev.dimLiftSide[id]` (spacing dims; NOT in `dimOffsets`, which `snapDimOffset` aligns
   against) and `line.lblSide` (measure lines); `buildDimControls` writes `data-lift-pin`.
 - **AN UNTOUCHED SPACING DIM IS PLACED BY THE DRAWING (19.15, `_spacingAutoPlace`).** No stored
-  offset = auto: a number that doesn't fit its gap moves the line to the least-covering spot
-  (frames + numbers already placed are obstacles; the pair's own frames weigh 1, others 3; a
-  number hanging off its column while the line is in it pays for the overhang). Derived every
+  offset = auto. **20.90: the LINE NEVER MOVES; a number that doesn't fit goes out on a leader**
+  (AutoCAD/Revit). Candidates: lifted in place, straight out past the column, or bent once in
+  the gutter beside it to open space; least cover wins (every frame/number weighs 3, a leader
+  pays for what it crosses at hairline thickness), then shorter leader, straight before bent.
+  Returns `callout {x, y}` (number centre, world); `_dimAutoCallout` holds it relative to the
+  line midpoint (inches). A drag stores `elev.dimCallout[id]` (own map, like `dimLiftSide`, so
+  `snapDimOffset` never aligns against it); arrows move the NUMBER, F mirrors it, Reset clears
+  it. `_dimDrawCallout` draws the leader (`.dim-callout-h/-v`, solid, `data-svg-pen="line"`,
+  in `_elevPenWeight`); `_autoLiftDimLabel` skips a dim with `data-callout`. A line dragged
+  before 20.90 (stored `dimOffsets[id]`) keeps the old moved-line drawing. Derived every
   draw at the drawn scale, NEVER written to `dimOffsets`; `_dimAutoOff` (inches, current wall)
-  feeds `getDimOffset` so a drag starts from the drawn line. Number size via `_dimLabelPx`
+  feeds `getDimOffset` so a drag starts from the drawn line.
+- **NO DIMENSION LINE RUNS OVER A FRAME (20.90, `_dimClearRuns`).** Extension lines and leaders
+  are cut where they cross a frame (2px clearance); a frame the line only sits on the edge of
+  does not cut it, so a run still reaches its own frame. Number size via `_dimLabelPx`
   (0 in jsdom = nothing moves). Side order in `_autoLiftDimLabel`: `data-lift-force` (every
   leader runs one way: number goes the other) > pin > `data-lift-auto` > offset sign.
 - **ONE GROUP DIM PER SET OF FRAMES (19.15, `_groupDimKey` = sorted letters).** A repeat
@@ -726,3 +743,21 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   `_tapeB` / `_tapeHover` is declared at the TOP of app.js (`_elevLoadWall` reads it far above the tool's code);
   `#tape-layer` is created in `#wall`, export-skipped, and stores nothing. It joins the one-wall-tool-at-a-time set:
   Measure, Lines, Context and Select all put it down, and it puts them down.
+- **LEADER OR DASHED, PER NUMBER AND PER WALL (20.99, `_dimModeOf`, `setDimMode`, `setDimModeAll`, `elev.dimMode`,
+  `elev.dimModeAll`).** A spacing number too big for its gap: 'leader' (20.90 callout, line stays) or 'dashed' (line
+  moved out via `_dimAutoOff`, dashed extension lines). Wall default `dimModeAll` (absent = leader); `dimMode[id]`
+  overrides; a stored `dimOffsets[id]` with no own mode reads as dashed. Switching clears the other style's data.
+  `drawElevTargetedSpacing` places DASHED jobs first (`deferLeader`), then leaders: a leader placed first took the
+  gutter a dashed line needed. A wall-dashed number whose best dashed spot crosses a frame (cost >= 2A) defers to a
+  leader; one set dashed on its own (`modeOwn`) goes dashed anyway. The selected number's `.dim-mode-pill` shows
+  only where the choice changes something, lit on what is DRAWN (`bandOpt.callout`), not the stored mode.
+- **TYPICAL GAPS GO UNLABELLED (21.01, `typGapIn`, `typGapHide`, `_typGapSkips`, `setTypGap`, `setTypGapHide`).**
+  With `typGapHide`, spacing jobs whose gap matches the typical gap (within `TYP_GAP_TOL_IN`) are not built; the
+  page note (20.28) says it once. `typGapIn` joins the capture signature only while `typGapHide` is on.
+  **The row lives in THIS WALL (21.08), built by `_elevWallGuidesSync` at BOTH exits (the EGD early return too),**
+  not in index.html: it is the wall's setting, not a guide. Ids `typGapRow` / `typGapInput` / `typGapHide` /
+  `typGapNote` are unchanged; `_syncTypGapRow` fills them and writes the note. The empty box says `none`.
+- **FRAME ROW ACTIONS ON HOVER (21.01, `.frame-col-act`).** The six action columns (and their headers) fade in on
+  row hover, focus or `.selection-highlight`, inside `@media (hover: hover)`; they keep their space. The show
+  switch and code are never tagged.
+

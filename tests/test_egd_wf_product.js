@@ -339,9 +339,10 @@ const path = require('path');
       const i = S.indexOf('function importSelectedFramesBulk');
       const b1 = S.slice(i, S.indexOf('\\nfunction ', i + 10));
       if (b1.indexOf('fitFlatGraphicToWall(') < 0) throw new Error('Add & Arrange does not auto-fit');
-      const j = S.indexOf('function pushFrameToElevation');
+      // 21.15: Push to Wall is gone; + Add Wall's flat-graphic wall is the second placement path.
+      const j = S.indexOf('function _flatGraphicWall');
       const b2 = S.slice(j, S.indexOf('\\nfunction ', j + 10));
-      if (b2.indexOf('fitFlatGraphicToWall(') < 0) throw new Error('Push to Wall does not auto-fit');
+      if (j < 0 || b2.indexOf('fitFlatGraphicToWall(') < 0) throw new Error('+ Add Wall does not auto-fit a wallcovering');
       // And there is a button to re-run it when the wall or baseboard changes.
       if (typeof fitFlatGraphicsToWallAction !== 'function') throw new Error('no Fit to wall action');
       const html = window.__indexHtml;
@@ -901,8 +902,9 @@ const path = require('path');
       // everything, so every tick and every layout button in that panel is something
       // the page cannot take - using one looks like it did nothing. The section states
       // what the sheet does instead.
-      const i = S.indexOf("_dsSection(t, 'Spec template', 'spectpl', true)");
-      if (i < 0) throw new Error('the spec template section is gone');
+      // UPDATED 21.06: the per-piece panel is three groups; the ticks live in ON THIS PAGE.
+      const i = S.indexOf('// 21.06: THREE GROUPS, ONE SCREEN.');
+      if (i < 0) throw new Error('the per-piece ON THIS PAGE group is gone');
       // BETWEEN LANDMARKS, not a character distance. This was S.slice(i, i + 4000) and
       // it had already been widened once from 1600; removing the picture grid grew the
       // comments above the branch and pushed the append back outside the window, which
@@ -913,7 +915,7 @@ const path = require('path');
       if (body.indexOf('_isFlatGraphic(desc.row.product)') < 0) throw new Error('the picker does not check for a flat row');
       // The bail must come BEFORE any layout control is appended, or they show anyway.
       const gate = body.indexOf('if (_flatPage)');
-      const cards = body.indexOf('_dsSpecSlotsInto(tplBody, desc, ovKey)');
+      const cards = body.indexOf('_dsSpecSlotsInto(gPage, desc, ovKey)');
       if (gate < 0 || cards < 0 || gate > cards) throw new Error('the framed cards are still appended for a flat page');
       // And a flat page never reaches the ticks either: the bail above returns first,
       // so the sheet's own note is the only thing in the section.

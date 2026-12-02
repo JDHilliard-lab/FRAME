@@ -6,7 +6,7 @@
 // Update APP_VERSION on each release. APP_BUILD is derived from the URL (see
 // below) — the version pill turns orange on the dev site to make it obvious at a
 // glance which build you are looking at.
-const APP_VERSION = '20.87';
+const APP_VERSION = '21.25';
 // Tape measure state (20.87). Up here because _elevLoadWall and the wall listeners, far above
 // the tool's own code, read it, and a let read before its declaration throws.
 let tapeToolActive = false;
@@ -160,10 +160,29 @@ function _navStepBadge(view, c) {
     return null;
 }
 const NAV_STEP_TIPS = {
-    deck: 'Step 1: list the item codes on the floorplan Items list. Come back at the end to pin the pieces, build the deck and generate the PDF.',
-    dashboard: 'Step 2: spec the pieces: size, moulding, mats and artwork.',
-    elevation: 'Step 3: place the pieces on walls.',
+    deck: 'Step 1: list the item codes on the floorplan Items list. Come back at the end to pin the pieces, build the deck and generate the PDF. (Alt+1)',
+    dashboard: 'Items (the Frame Dashboard). Step 2: spec the pieces: size, moulding, mats and artwork. (Alt+2)',
+    elevation: 'Walls (the Elevation view). Step 3: place the pieces on walls. (Alt+3)',
 };
+// ── THE VIEW TABS ARE A SWITCHER (20.95) ────────────────────────────────────
+// With a wall editable from its deck page (20.92) and a piece from wherever it is selected
+// (20.93), the tabs are no longer where things LIVE, only which job you are doing, as in
+// Blender's workspaces. So they are slimmer (style.css) and a key away: Alt+1 Deck,
+// Alt+2 Frame Dashboard, Alt+3 Elevation (Cmd/Ctrl+number is the browser's own tab switch).
+// e.code, not e.key: Option+1 on a Mac types a character. Never while typing, never in a
+// dialog, never in wall focus mode (Done is the way out).
+const NAV_VIEW_KEYS = { Digit1: 'deck', Digit2: 'dashboard', Digit3: 'elevation' };
+document.addEventListener('keydown', function (e) {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const v = NAV_VIEW_KEYS[e.code];
+    if (!v) return;
+    const t = e.target, tag = (t && t.tagName) || '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (t && t.isContentEditable)) return;
+    if (document.querySelector('.frame-modal[style*="flex"]')) return;
+    if (document.documentElement.classList.contains('focus-edit') || document.documentElement.classList.contains('phone')) return;
+    e.preventDefault();
+    try { if (v === 'elevation') switchView('elevation', currentElevIndex); else switchView(v); } catch (err) {}
+});
 
 // Update the badges IN PLACE rather than re-rendering the tabs: a re-render
 // replaces the elements, which drops keyboard focus off a tab mid-Tab.
@@ -475,7 +494,9 @@ function _syncNextStep() {
     bar.querySelector('.ns-all').onclick = () => { try { openHelpModal(); renderHelpRefSection('getting-started'); } catch (e) {} };
     const nt = bar.querySelector('.ns-tour'); if (nt) nt.onclick = () => startTour();
     bar.querySelector('.ns-x').onclick = () => { _nextStepDismissed = true; bar.remove(); };
-    if (!old) document.body.appendChild(bar);
+    // 21.01: in the header (it covered the page's footer bottom-centre); the phone keeps its own spot.
+    const host = (!document.documentElement.classList.contains('phone') && document.getElementById('nextStepHost')) || document.body;
+    if (bar.parentNode !== host) host.appendChild(bar);
 }
 // Open Deck Studio on the first floorplan page with the Items tab up: where a project
 // starts. Falls back to the dashboard if the deck cannot open (a test harness).
@@ -542,6 +563,29 @@ function _tourDeckPage(kinds) {
     }
     _dsRenderRail(); _dsRenderCenter(); _dsRenderTools();
 }
+// 21.16: A STEP MAY SHOW A DIALOG (`show`), never act in it. `show` opens it after `prep`
+// navigates; `leave` closes it when the step is left by Next, Back, the list or the end. The
+// tour's blocker eats clicks, and a shown dialog is opened with nothing to apply, so it stays
+// read-only.
+function _tourLeaveStep() {
+    const s = _tour && _tour.steps && _tour.steps[_tour.i];
+    if (s && typeof s.leave === 'function') { try { s.leave(); } catch (e) {} }
+}
+// The frame set picker for the first code, opened only to be looked at: onPick does nothing.
+function _tourShowSetPicker() {
+    _dsGoFloorplanItems();
+    let g = null;
+    try { g = _placementList()[0] || null; } catch (e) { g = null; }
+    _openSetPicker({ title: 'Frame set for ' + (g ? g.key : 'a code'), cur: g ? _fpGroupSet(g) : null, onPick: () => {} });
+}
+// 21.17: the frame library, opened on the selected piece only to be looked at (_fbPick refuses
+// while the tour is open, and the tour's blocker covers it anyway).
+function _tourShowFrameLibrary() {
+    switchView('dashboard');
+    if (!document.getElementById('frameBrowser')) openFrameBrowser();
+}
+function _tourHideFrameLibrary() { if (document.getElementById('frameBrowser')) _fbClose(); }
+function _tourHideSetPicker() { const el = document.getElementById('frameSetPicker'); if (el) el.remove(); }
 const FRAME_TOUR = [
     { ch: 0, title: 'Welcome to Farmhand',
       body: 'Farmhand turns a list of artwork into a client presentation: spec pages, wall elevations, floor plans and the PDF. This tour walks the job in the order a deck is built. It only looks around, so it cannot change your project. Use the arrow keys or the buttons, and Esc to leave at any point.' },
@@ -553,22 +597,39 @@ const FRAME_TOUR = [
       body: 'Every project starts here, on the floorplan Items list. Add a code for each placement: ART for framed art, EGD for wallcovering, WF for window film. Codes are always numbered in order with no gaps (that is the house standard, not a setting), and everything else in the deck hangs off them.' },
     { ch: 1, view: 'deck', target: ['#dsToolsPageBody .fp-item-head', '#dsToolsPageBody'], prep: () => _dsGoFloorplanItems(),
       title: 'One row per placement',
-      body: 'Each row is a placement. Its Frames menu turns a Single into a Diptych, Triptych or salon hang (ART.2A, ART.2B, ART.2C), drag a row to renumber it, and double-click a code to rename it. Walls, spec pages and the plan all follow.' },
+      body: 'Each row is a placement. Drag a row to renumber it and double-click a code to rename it; walls, spec pages and the plan all follow. The small buttons along the row come next.' },
+    // 21.14: the row's buttons, one step each ("for the take a virtual tour can we add in the frame
+    // options how to get it, as well as the frame sets and the other buttons on the floor plan page").
+    { ch: 1, view: 'deck', target: ['#dsToolsPageBody .fp-frames-btn', '#dsToolsPageBody .fp-item-head', '#dsToolsPageBody'], prep: () => _dsGoFloorplanItems(),
+      title: 'Frame sets',
+      body: 'The frame button (it shows how many pieces) opens the sets as pictures: Single, Diptych, Triptych and Quad, the salon hangs, and any arrangements saved for the client. Pick one and the placement becomes ART.2A, ART.2B, ART.2C, mocked up on its wall. Change each piece afterwards, one at a time or all together with Bulk Edit.' },
+    { ch: 1, view: 'deck', target: ['#frameSetPicker .fsp-card'], prep: () => _tourShowSetPicker(), leave: () => _tourHideSetPicker(),
+      title: 'The frame set picker',
+      body: 'This is what the frame button opens. Sets are the simple ones, Salon hangs are mixed sizes, and below them are hangs drawn from real client projects, named after the room they were made for. The outlined tile is the set the code has now. Picking one remakes the placement\u2019s pieces and mocks them up on its wall; here in the tour it is only shown, so nothing changes.' },
+    { ch: 1, view: 'deck', target: ['#dsToolsPageBody .fp-cat-wrap', '#dsToolsPageBody .fp-item-head', '#dsToolsPageBody'], prep: () => _dsGoFloorplanItems(),
+      title: 'What kind of piece',
+      body: 'The square picks the type: Framed Art, Canvas, EGD or WF. It sets the colour of the pin and wall line on the plan. Choosing EGD or WF on an ART code recodes it (ART.2 becomes an EGD code) and renumbers both so there are no gaps. A ? means no type has been picked yet.' },
+    { ch: 1, view: 'deck', target: ['#dsToolsPageBody .fp-move-btn', '#dsToolsPageBody .fp-item-head', '#dsToolsPageBody'], prep: () => _dsGoFloorplanItems(),
+      title: 'Move or change',
+      body: 'The arrows open everything that moves a placement: Rename code (type a new one) or swap it with another, Page order (drag the pages and the codes follow), another level or sector when the project has them, Art on hold, and Remove at the bottom. Remove can be undone with Ctrl+Z.' },
     { ch: 2, view: 'dashboard', target: '.table-container', prep: () => switchView('dashboard'),
       title: 'The Frame Dashboard: one row per piece',
       body: 'Every piece you listed has a row here. Click a row to edit it. Ctrl+click or Shift+click several rows and use Bulk Edit to change one field on all of them at once.' },
     { ch: 2, view: 'dashboard', target: ['#dashRightPane .controls', '#dashRightPane'], prep: () => switchView('dashboard'),
       title: 'Spec it',
-      body: 'The form sets the product, the size, the moulding, the mats and the glass. Pick the moulding from the Library so the spec page shows the real corner and profile. Everything you set here prints on the spec page and goes into the CSV.' },
+      body: 'The form sets the product, the size, the moulding, the mats and the glass. Everything you set here prints on the spec page and goes into the CSV.' },
+    { ch: 2, view: 'dashboard', target: ['#swatchSelectedDisplay', '#dashRightPane .controls', '#dashRightPane'], prep: () => switchView('dashboard'),
+      title: 'Choosing the frame',
+      body: 'Click the frame picture (it says Change) to open the frame library, shown next. From a wall, Change frame in the corner readout opens the same library.' },
+    { ch: 2, view: 'dashboard', target: ['#frameBrowser .fb-card'], prep: () => _tourShowFrameLibrary(), leave: () => _tourHideFrameLibrary(),
+      title: 'The frame library',
+      body: 'Search by code, colour or profile across the top, or narrow it by colour, width, profile, style and type. On the left: this project\u2019s frames, the client\u2019s groupings, your own groupings (+ makes one), and every vendor\u2019s library. Click a frame to use it on the piece; the star shortlists it on the project. Custom swatch at the bottom is for a moulding that is not in the library. Here in the tour it is only shown, so nothing is picked.' },
     { ch: 2, view: 'dashboard', target: '#dash-frame-visual', prep: () => switchView('dashboard'),
       title: 'Drop the artwork in',
       body: 'Drag an image file onto the preview to give the piece its artwork. The file name becomes its image code. Revised images later? Import > Bulk Images on this page swaps many at once by matching names.' },
     { ch: 2, view: 'dashboard', target: ['#dashProdBtn', '.table-container'], prep: () => switchView('dashboard'),
       title: 'Production and the budget',
       body: 'This button opens Production: frame and mat samples, vendors and the production pack, prices and the budget, and what changed since the last issue. Once pieces are priced it shows the budget itself, and it moves as you change a size. A number on it means something needs a look.' },
-    { ch: 2, view: 'dashboard', target: ['#dashPushSelector', '#dashRightPane'], prep: () => switchView('dashboard'),
-      title: 'Push to Wall',
-      body: 'Pick a wall here and press Send to hang the selected piece on it. You can also add pieces from the Elevation side, which is next.' },
     { ch: 3, view: 'elevation', target: '#elev-wall-rail', prep: () => _tourElev(),
       title: 'The wall rail',
       body: 'Every wall is its own drawing and its own page in the deck. Click a wall to open it, drag to reorder. + Add Wall asks which item code the wall is for, so no wall is left out of the deck.' },
@@ -596,6 +657,9 @@ const FRAME_TOUR = [
     { ch: 4, view: 'deck', target: ['#dsToolsPageBody', '#dsTools'], prep: () => _dsGoFloorplanItems(),
       title: 'Pin each piece',
       body: 'Click a code in Items, then click the plan to pin it. Draw a wall line to show which wall and how much of it. Tick Unplaced to see only what is left. Hold Shift to keep a line straight.' },
+    { ch: 4, view: 'deck', target: ['#dsToolsPageBody .fp-line-btn', '#dsToolsPageBody .fp-item-head', '#dsToolsPageBody'], prep: () => _dsGoFloorplanItems(),
+      title: 'Draw the wall line',
+      body: 'The pen on each row picks how its line is drawn, then you draw it on the plan. Single: drag along the wall. Diptych and Triptych: drag, and the line splits in two or three. Breaker: click the start, click the end, and repeat for each wall. Wrap: click round the corners, for EGD and WF that turn a corner. The pen takes the line\u2019s colour once it is drawn.' },
     { ch: 5, view: 'deck', target: ['#dsPresetBar', '#dsTabProject'], prep: () => _tourDeck('project'),
       title: 'Pick the presentation type',
       body: 'Concept, Wireframe, Art Development, Final Spec, Install Guide or Catalogue. Each one decides which pages are in the deck, so choose it before you start polishing pages.' },
@@ -743,6 +807,7 @@ function startTour(opts) {
 
 function endTour(silent) {
     if (!_tour) return;
+    _tourLeaveStep();
     const t = _tour;
     _tour = null;
     clearInterval(t.timer);
@@ -777,6 +842,7 @@ function _tourGo(i) {
     if (!_tour) return;
     const steps = _tour.steps;
     i = Math.max(0, Math.min(steps.length - 1, i));
+    _tourLeaveStep();
     _tour.i = i;
     const s = steps[i];
     if (s.prep) { try { s.prep(); } catch (e) {} }
@@ -3138,6 +3204,9 @@ function _specTplDemoDesc(tplKey) {
 const SPEC_SWATCH_FILL = 214, SPEC_SWATCH_EDGE = 176;
 function _specSwatchBox(doc, x, y, w, h, label, capY) {
     if (!(w > 0) || !(h > 0)) return;
+    // A reserved box is still that part of the page: it lights when its tick is pointed at.
+    const _sk = { Floorplan: 'plan', Elevation: 'elev', Frame: 'frame' }[label];
+    if (_sk) _specSlotMark(doc, _sk, x, y, w, h);
     try {
         doc.setLineDashPattern([], 0);
         doc.setFillColor(SPEC_SWATCH_FILL, SPEC_SWATCH_FILL, SPEC_SWATCH_FILL);
@@ -3890,9 +3959,12 @@ function _elevCaptureSignature() {
         // the character. Artwork/swatch data URLs are replaced by their length —
         // they're megabytes of base64, and length is enough to spot a swap.
         // Per-wall notes (19.47) print beside the drawing, never in it: not a capture input.
-        parts.push(JSON.stringify(typeof elevations !== 'undefined' ? elevations : [], (k, v) =>
-            (k === 'wallNote' || k === 'notesOff' || k === 'installSeq' || k === 'typGapIn') ? undefined
-            : (typeof v === 'string' && v.length > 256) ? ('#' + v.length) : v));
+        // 21.01: typGapIn IS a drawing input while typGapHide leaves matching gaps unlabelled.
+        parts.push(JSON.stringify(typeof elevations !== 'undefined' ? elevations : [], function (k, v) {
+            if (k === 'wallNote' || k === 'notesOff' || k === 'installSeq') return undefined;
+            if (k === 'typGapIn' && !(this && this.typGapHide)) return undefined;
+            return (typeof v === 'string' && v.length > 256) ? ('#' + v.length) : v;
+        }));
         // Drawing inputs that live outside the elevations array. Hang height and
         // baseboard come from the stored INCHES, not their inputs: the input value
         // changes on a unit switch without the drawing changing shape, so hashing it
@@ -4061,7 +4133,6 @@ function refreshAllViews() {
         }
         loadDashDataIntoControls(dashProjectData[dashSelectedRowIndex]);
     }
-    if (typeof populateDashPushSelector === 'function') populateDashPushSelector();
     if (typeof recalculateDashboardQuantities === 'function') recalculateDashboardQuantities();
 
     // Elevation refresh — re-render panels and wall
@@ -4173,7 +4244,11 @@ function updateDragSnap() {
 // Triggered by the gear icon in the Layout Guides section. The modal shares
 // nudgeSmall/nudgeBig inputs with the (now-removed) sidebar inputs, so
 // existing getNudgeStep() still works since it looks up by ID.
-function openPrecisionModal() {
+// 21.24: ONE SETTINGS WINDOW. "there is a button that goes to elevations then another button says
+// elevation which opens up the elevations version settings" (Jordan). The drafting controls are now
+// the Settings window's Elevations tab, so every way in (the Layout Guides gear included) opens
+// Settings there. seedOnly fills the controls without opening anything (the tab calls it).
+function openPrecisionModal(seedOnly) {
     seedAnnotationStyleInputs();
     _syncImageCodeStyleControls();
     _applyPersonShade();   // builds the figure-shade swatch strip + its preview
@@ -4185,7 +4260,20 @@ function openPrecisionModal() {
     if (dimSnapCb) dimSnapCb.checked = elevDimSnapEnabled;
     const ut = document.getElementById('elevSetUnitsTxt');
     if (ut) { const du = _specDualUnit(); ut.textContent = String(dashUnit || 'in').toUpperCase() + (du ? ' + ' + du.toUpperCase() : ''); }
-    document.getElementById('precisionModal').style.display = 'flex';
+    if (seedOnly === true) return;
+    openAppSettings('elev');
+}
+// The drafting controls' home is #precisionModal (index.html keeps every id there, never shown
+// now). The Elevations tab borrows the grid; leaving the tab or closing Settings puts it back,
+// and that close is one undo step for style changes to existing callouts, as the old Done was.
+function _elevGridHome() {
+    const home = document.querySelector('#precisionModal .es-card');
+    const grid = document.querySelector('.es-grid');
+    if (!home || !grid || grid.parentNode === home) return false;
+    const foot = home.querySelector('.es-foot');
+    home.insertBefore(grid, foot || null);
+    try { pushHistory(); } catch (e) {}
+    return true;
 }
 
 // Seed the Label & Dimension Style inputs (now living in the Settings modal)
@@ -5573,7 +5661,7 @@ async function _versionsRender() {
             + '<div style="font-size:var(--fs-65); color:var(--text-muted); margin-top:2px;">' + new Date(m.date).toLocaleString() + '</div>';
         top.appendChild(t);
         const btns = document.createElement('div'); btns.style.cssText = 'display:flex; gap:6px; flex:0 0 auto;';
-        const mk = (label, primary, on) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'font-size:var(--fs-65); font-weight:600; padding:6px 10px; border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (primary ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (primary ? 'var(--ui-active)' : 'transparent') + '; color:' + (primary ? '#fff' : 'var(--text-main)') + ';'; b.onclick = on; return b; };
+        const mk = (label, primary, on) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'font-size:var(--fs-65); font-weight:600; padding:6px 10px; border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (primary ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (primary ? 'var(--ui-active)' : 'transparent') + '; color:' + (primary ? 'var(--on-accent)' : 'var(--text-main)') + ';'; b.onclick = on; return b; };
         btns.appendChild(mk('Compare', false, () => _vRenderCompare(m)));
         btns.appendChild(mk('Restore', true, () => _vRestore(m.id, m.label)));
         // A version lives in this browser's database, OUTSIDE the project, so
@@ -5703,7 +5791,6 @@ function initMasterApp() {
     // middle of whatever a headless check is doing (the autosave-warning flake again).
     renderNavTabs();
     selectDashRow(0); 
-    populateDashPushSelector();
     updateDimFontSize();
     loadBundledLibrary().then(() => {
         // After the bundled library is loaded, restore any swatches the user
@@ -5783,6 +5870,8 @@ function initMasterApp() {
             toggleMarkTool();   // free lines (19.47)
         } else if ((e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.metaKey && !e.altKey) {
             toggleTapeTool();   // tape measure (20.87)
+        } else if ((e.key === 'g' || e.key === 'G') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            toggleMyElevGuides();   // show / hide layout guides (20.89; Ctrl+G is group)
         } else if (e.key === 'Escape' && tapeToolActive) {
             // A held or half-taken reading clears first; then the tape goes down.
             if (_tapeA) { _tapeA = null; _tapeB = null; _tapeRender(); }
@@ -6625,9 +6714,16 @@ function _syncCatalogueBtn() {
         if (li && document.activeElement !== li) li.value = _catLayoutLabel(elev);
     }
     const dup = document.getElementById('dupElevBtn');
-    if (dup) dup.title = isMaster
-        ? ('Add art option ' + _catNextOptionNum(elev) + ': a copy of this arrangement with its own images and item codes')
-        : 'Duplicate this wall';
+    if (dup) {
+        // 21.25: THE BUTTON SAYS WHICH MODE IT IS IN, and clicking it asks what the copy is
+        // for (openCopyWallChooser). A bare copy icon hid three different jobs.
+        dup.title = isMaster
+            ? ('Copy this mockup: add art option ' + _catNextOptionNum(elev) + ' (a copy of this arrangement with its own images and item codes), or another layout')
+            : isOpt ? 'Copy this art option: another image set, or a new layout'
+            : 'Copy this wall: a layout variation, the same art at another location, or catalogue options';
+        const lab = dup.querySelector('.dup-lbl');
+        if (lab) lab.textContent = isMaster ? '+ Option' : isOpt ? 'Copy option' : 'Copy wall';
+    }
     if (!hint) return;
     if (isOpt) {
         const m = _catMasterOf(elev);
@@ -6968,10 +7064,101 @@ const FRAME_FX_ROWS = [
 // to the drafting settings modal, which belongs to the drawing. The units chip and Deck
 // Studio's buttons open the same window on their own tab, so there is one place.
 const APP_SETTINGS_TABS = [
-    ['units', 'Units', 'What sizes are typed in, and the second unit printed beside inches'],
-    ['fx', 'Frame effects', 'The drop shadow and the shadows inside every frame'],
-    ['elev', 'Elevations', 'Hang height, baseboard, dimension style, scale figure, snapping']
+    ['units', 'Units', 'What sizes are typed in, and the second unit printed beside inches',
+        '<path d="M3 8h18v8H3z"/><path d="M7 8v3M11 8v4M15 8v3M19 8v4"/>'],
+    ['fx', 'Frame effects', 'The drop shadow and the shadows inside every frame',
+        '<rect x="3" y="3" width="13" height="13"/><path d="M19 7v12H7"/><rect x="7" y="7" width="5" height="5"/>'],
+    ['elev', 'Elevations', 'Hang height, baseboard, dimension style, scale figure, snapping',
+        '<path d="M3 4h18v14H3z"/><rect x="6" y="7" width="5" height="6"/><rect x="13" y="8" width="5" height="4"/><path d="M2 21h20"/>'],
+    ['display', 'Display', 'How big the panels, buttons and text are on this computer',
+        '<rect x="2" y="4" width="20" height="13" rx="1"/><path d="M8 21h8M12 17v4"/><path d="M7 13l2.5-6 2.5 6M8 11h3M14 13l1.5-3.5 1.5 3.5"/>']
 ];
+// 20.96: the tabs are icons ("can we change Units, Frame effects, Elevations, Display into
+// icons", Jordan); the name stays as the tooltip and the accessible name.
+// ── UI SIZE (20.91) ─────────────────────────────────────────────────────────
+// "Everything is just very small and dense... the buttons need to be bigger" (Sally). The
+// type ladder is rem, but heights and padding are px, so a bigger root font would grow the
+// words and not the buttons, and would grow the numbers in the DRAWINGS too (they feed the
+// deck captures and exports). Instead the CHROME is zoomed: header, side panels, rails,
+// docks and dialogs (style.css, html[data-ui-size]). The wall, the deck page and anything
+// exported are never inside a zoomed box. Per computer (localStorage), not per project.
+// Off on the phone layout, which sizes itself.
+const UI_SIZES = [['normal', 'Normal', 1], ['large', 'Large', 1.15], ['larger', 'Larger', 1.3]];
+const UI_SIZE_KEY = 'frameUiSize';
+function _uiSizeGet() {
+    let v = null; try { v = localStorage.getItem(UI_SIZE_KEY); } catch (e) {}
+    return UI_SIZES.some(s => s[0] === v) ? v : 'normal';
+}
+function _uiSizeApply(v) {
+    const s = UI_SIZES.find(x => x[0] === v) || UI_SIZES[0];
+    const root = document.documentElement;
+    if (s[0] === 'normal') { root.removeAttribute('data-ui-size'); root.style.removeProperty('--ui-zoom'); root.style.removeProperty('--ui-zoom-nav'); }
+    else { root.setAttribute('data-ui-size', s[0]); root.style.setProperty('--ui-zoom', String(s[2])); _uiSizeFitNav(); }
+}
+// THE HEADER NEVER RUNS OFF THE WINDOW. It is one row of fixed-width controls (~1120px at
+// Normal), so Larger on a 1440px screen pushed Save and the version pill off the right edge.
+// It takes as much of the zoom as the window has room for; the panels keep the full size.
+function _uiSizeFitNav() {
+    const root = document.documentElement, nav = document.querySelector('.app-top-nav');
+    const z = parseFloat(root.style.getPropertyValue('--ui-zoom')) || 1;
+    if (!nav || z <= 1) { root.style.removeProperty('--ui-zoom-nav'); return; }
+    const cur = parseFloat(root.style.getPropertyValue('--ui-zoom-nav')) || z;
+    let need = 0;
+    Array.prototype.forEach.call(nav.children, k => { need += (k.getBoundingClientRect().width || 0); });
+    need = need / cur;                                   // back to unzoomed px
+    const room = (window.innerWidth || 0) - 24;
+    const fit = (need > 0 && room > 0) ? Math.max(1, Math.min(z, room / need)) : z;
+    root.style.setProperty('--ui-zoom-nav', fit.toFixed(3));
+}
+try { window.addEventListener('resize', () => { if (document.documentElement.hasAttribute('data-ui-size')) _uiSizeFitNav(); }); } catch (e) {}
+function setUiSize(v) {
+    if (!UI_SIZES.some(s => s[0] === v)) return;
+    try { localStorage.setItem(UI_SIZE_KEY, v); } catch (e) {}
+    _uiSizeApply(v);
+    try { window.dispatchEvent(new Event('resize')); } catch (e) {}   // panels that measure themselves re-fit
+}
+try { _uiSizeApply(_uiSizeGet()); } catch (e) {}
+// ── EVERYDAY FIELDS FIRST (20.94) ───────────────────────────────────────────
+// Blender keeps the detail in a panel you open (N); Figma folds advanced settings. Fields
+// a designer rarely touches (production and print data) carry data-detail="more" and are
+// hidden while html.ui-simple is set; one switch shows them all. Hidden, never removed:
+// every reader of those inputs still finds them. Per computer, default simple.
+const UI_DETAIL_KEY = 'frameUiDetail';
+function _uiDetailGet() { let v = null; try { v = localStorage.getItem(UI_DETAIL_KEY); } catch (e) {} return v === 'all' ? 'all' : 'simple'; }
+function _uiDetailApply() {
+    const all = _uiDetailGet() === 'all';
+    document.documentElement.classList.toggle('ui-simple', !all);
+    const lbl = document.getElementById('dashDetailLbl'), btn = document.getElementById('dashDetailToggle');
+    if (lbl) lbl.textContent = all ? 'All fields' : 'Everyday fields';
+    if (btn) btn.textContent = all ? 'Show fewer' : 'Show all fields';
+}
+function toggleUiDetail(force) {
+    const next = (force === 'all' || force === 'simple') ? force : (_uiDetailGet() === 'all' ? 'simple' : 'all');
+    try { localStorage.setItem(UI_DETAIL_KEY, next); } catch (e) {}
+    _uiDetailApply();
+}
+try { _uiDetailApply(); } catch (e) {}
+function _uiSizeInto(host) {
+    const intro = document.createElement('div');
+    intro.style.cssText = 'font-size:var(--fs-70); color:var(--text-muted); margin-bottom:10px; max-width:520px; line-height:1.45;';
+    intro.textContent = 'Makes the panels, buttons and text bigger. The drawings, deck pages and PDFs do not change. Saved on this computer.';
+    host.appendChild(intro);
+    const row = document.createElement('div'); row.id = 'uiSizeRow'; row.className = 'frame-tabs'; row.style.cssText = 'max-width:360px;';
+    UI_SIZES.forEach(([k, label]) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'frame-tab' + (_uiSizeGet() === k ? ' active' : '');
+        b.textContent = label; b.setAttribute('data-ui-size-pick', k);
+        b.onclick = () => { setUiSize(k); row.querySelectorAll('[data-ui-size-pick]').forEach(x => x.classList.toggle('active', x === b)); };
+        row.appendChild(b);
+    });
+    host.appendChild(row);
+    // 20.94: the fields switch, here too.
+    const dl = document.createElement('label'); dl.className = 'ui-detail-opt';
+    dl.style.cssText = 'display:flex; align-items:center; gap:8px; margin-top:14px; font-size:var(--fs-75); color:var(--text-main); text-transform:none; font-weight:400; overflow:visible;';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'uiDetailAll'; cb.checked = _uiDetailGet() === 'all';
+    cb.onchange = () => toggleUiDetail(cb.checked ? 'all' : 'simple');
+    dl.appendChild(cb); dl.appendChild(document.createTextNode('Show every field in the Frame Dashboard (quantity, sector, rabbet, bleed, print file, hardware, notes)'));
+    host.appendChild(dl);
+}
 let _appSettingsTab = 'units';
 function openAppSettings(tab) {
     if (tab && APP_SETTINGS_TABS.some(t => t[0] === tab)) _appSettingsTab = tab;
@@ -6980,30 +7167,44 @@ function openAppSettings(tab) {
     m.className = 'frame-modal'; m.setAttribute('data-modal-backdrop', '');
     m.style.display = 'flex';
     const card = document.createElement('div');
-    card.style.cssText = 'background:var(--bg-panel); border:1px solid var(--border-color); border-radius:var(--r-8); box-shadow:0 15px 35px rgba(0,0,0,0.4); width:800px; max-width:94vw; max-height:90vh; overflow:auto; padding:20px; display:flex; flex-direction:column; gap:14px;';
+    // ONE SIZE FOR EVERY TAB (21.24): it used to be 800px wide and as tall as the tab, so it jumped
+    // as you went through Units, Frame effects, Elevations and Display. Sized for the widest
+    // (Elevations' three columns); the body scrolls if a short window cannot hold it.
+    card.id = 'appSettingsCard';
+    card.style.cssText = 'background:var(--bg-panel); border:1px solid var(--border-color); border-radius:var(--r-8); box-shadow:0 15px 35px rgba(0,0,0,0.4); width:min(1180px, 96vw); height:min(660px, 90vh); box-sizing:border-box; overflow:hidden; padding:20px; display:flex; flex-direction:column; gap:14px;';
     card.innerHTML = '<div><h3 style="margin:0 0 4px; font-size:var(--fs-105); color:var(--text-strong);">Settings</h3>'
         + '<div style="font-size:var(--fs-70); color:var(--text-muted);">Set these up at the start of a project. They apply everywhere: the Frame Dashboard, Elevations and Deck Studio.</div></div>';
-    const tabs = document.createElement('div'); tabs.id = 'appSettingsTabs'; tabs.className = 'frame-tabs';
-    APP_SETTINGS_TABS.forEach(([k, label, tip]) => {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'frame-tab'; b.textContent = label; b.title = tip;
+    const tabs = document.createElement('div'); tabs.id = 'appSettingsTabs'; tabs.className = 'frame-tabs'; tabs.setAttribute('role', 'tablist');
+    APP_SETTINGS_TABS.forEach(([k, label, tip, ico]) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'frame-tab settings-ico-tab tab-captioned'; b.title = label + ': ' + tip;
+        b.setAttribute('aria-label', label);
+        // 21.20: the name under the icon ("maybe we need text under the icons", Jordan).
+        b.innerHTML = '<svg class="svg-icon" viewBox="0 0 24 24" aria-hidden="true">' + ico + '</svg><span class="tab-cap"></span>';
+        b.querySelector('.tab-cap').textContent = label;
         b.setAttribute('data-settings-tab', k);
         b.onclick = () => { _appSettingsTab = k; _appSettingsShow(); };
         tabs.appendChild(b);
     });
     card.appendChild(tabs);
     const body = document.createElement('div'); body.id = 'appSettingsBody';
+    body.style.cssText = 'flex:1 1 auto; min-height:0; overflow-y:auto;';
     card.appendChild(body);
     const foot = document.createElement('div'); foot.style.cssText = 'display:flex; gap:8px; justify-content:flex-end;';
     const done = document.createElement('button'); done.className = 'action-btn'; done.style.cssText = 'width:auto; height:32px; padding:0 18px;'; done.textContent = 'Done';
     done.setAttribute('data-modal-close', ''); done.onclick = () => m.remove();
     foot.appendChild(done); card.appendChild(foot);
     m.appendChild(card);
+    // Every close (Done, Escape, the backdrop, reopening) removes the modal; the borrowed
+    // elevation grid goes home first or it would leave with it.
+    const _rm = m.remove.bind(m);
+    m.remove = () => { _elevGridHome(); _rm(); };
     document.body.appendChild(m);
     _appSettingsShow();
 }
 function _appSettingsShow() {
     const body = document.getElementById('appSettingsBody'); if (!body) return;
     document.querySelectorAll('#appSettingsTabs [data-settings-tab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-settings-tab') === _appSettingsTab));
+    _elevGridHome();
     body.innerHTML = '';
     if (_appSettingsTab === 'units') {
         const host = document.createElement('div'); host.id = 'appSettingsUnits'; host.style.cssText = 'max-width:360px;';
@@ -7015,16 +7216,13 @@ function _appSettingsShow() {
         body.appendChild(note);
     } else if (_appSettingsTab === 'fx') {
         _frameFxInto(body);
+    } else if (_appSettingsTab === 'display') {
+        _uiSizeInto(body);
     } else {
-        const p = document.createElement('div');
-        p.textContent = 'Hang height, baseboard, dimension and label style, line weights, the scale figure, snapping and nudge. They travel with the drawing, so they have their own window, also on the gear in the Elevations panel.';
-        p.style.cssText = 'font-size:var(--fs-70); color:var(--text-main); line-height:1.5; max-width:520px; margin-bottom:12px;';
-        body.appendChild(p);
-        const go = document.createElement('button'); go.type = 'button'; go.id = 'appSettingsElevBtn';
-        go.className = 'action-btn btn-secondary'; go.style.cssText = 'width:auto; height:30px; padding:0 14px;';
-        go.textContent = 'Open elevation settings';
-        go.onclick = () => { const m = document.getElementById('appSettingsModal'); if (m) m.remove(); openPrecisionModal(); };
-        body.appendChild(go);
+        // The controls themselves, not a button to a second window (21.24).
+        openPrecisionModal(true);
+        const grid = document.querySelector('#precisionModal .es-grid');
+        if (grid) body.appendChild(grid);
     }
 }
 // The units chip and Deck Studio open Settings on their own tab.
@@ -7914,15 +8112,16 @@ function renderNavTabs() {
                 + `<span class="nav-step" aria-hidden="true">${step}</span><span class="nav-label">${label}</span>`
                 + `<span class="nav-badge"${bdg ? '' : ' style="display:none;"'}>${bdg ? bdg.n : ''}</span></div>`;
         };
-        const div = '<div class="tab-divider"></div>';
         // Elevation reopens the wall you were last on, not always the first.
         // 18.57: DECK IS 1. A project starts on the floorplan Items list (New project lands
         // there and the next-step bar says so), and the tab numbers said Dashboard was 1.
         // Deck is also where it ends (pin, build, generate); its tooltip says both.
         fixed.innerHTML =
-            tab('deck', 1, 'Deck', "switchView('deck')") + div +
-            tab('dashboard', 2, 'Frame Dashboard', "switchView('dashboard')") + div +
-            tab('elevation', 3, 'Elevation', "switchView('elevation', currentElevIndex)");
+            tab('deck', 1, 'Deck', "switchView('deck')") +
+            // 21.01: Items and Walls, the phone's names: say what is in the view, not the screen.
+            // The tips keep the old names, which Help and the team still use.
+            tab('dashboard', 2, 'Items', "switchView('dashboard')") +
+            tab('elevation', 3, 'Walls', "switchView('elevation', currentElevIndex)");   // 20.95: no dividers, a switcher
     }
     renderWallRail();
 }
@@ -8268,12 +8467,11 @@ function reorderElevation(fromIdx, toIdx) {
     if (newActiveIdx >= 0) currentElevIndex = newActiveIdx;
 
     renderNavTabs();
-    populateDashPushSelector();
     pushHistory();
 }
 
 function updateElevationNameFromInput(newName) {
-    if (newName.trim() !== "") { elevations[currentElevIndex].name = newName; renderNavTabs(); populateDashPushSelector(); }
+    if (newName.trim() !== "") { elevations[currentElevIndex].name = newName; renderNavTabs(); }
 }
 
 function deleteElevation(idx, e) {
@@ -8368,7 +8566,7 @@ function _deleteElevationNow(idx, opts) {
         }
 
 
-        renderNavTabs(); populateDashPushSelector(); recalculateDashboardQuantities();
+        renderNavTabs(); recalculateDashboardQuantities();
         pushHistory();
     }
 }
@@ -8387,11 +8585,119 @@ function _deleteElevationNow(idx, opts) {
 // flagged `isVariation: true`. recalculateDashboardQuantities() skips
 // flagged elevations so the qty reflects the number of UNIQUE physical
 // frames, not the number of times they're visualized across variations.
-function duplicateCurrentElevation() {
+// 21.25: THE COPY BUTTON ASKS WHAT THE COPY IS FOR. One icon used to do three different
+// things depending on the wall (a layout variation, an art option, another image set),
+// and nothing on screen said which. The chooser names the wall's mode and lists only the
+// jobs that make sense there, each saying what it does to item codes and quantities.
+// duplicateCurrentElevation(kind) does the work; no kind keeps the old default per mode.
+function _copyWallChoices(src) {
+    if (_isCatalogueMaster(src)) return {
+        mode: 'Catalogue mockup', where: (src.name || 'this mockup'),
+        list: [
+            { key: 'option', title: 'Add art option ' + _catNextOptionNum(src),
+              body: 'Same arrangement and frame specs with a new set of pictures. Gets its own item codes; options are choices, so quantities do not change.' },
+            { key: 'more', title: 'Another layout or frame set...',
+              body: 'The full catalogue list: a new arrangement for this spot, or a different set of frames.' },
+        ] };
+    if (_isCatalogueOption(src)) {
+        const m = _catMasterOf(src);
+        return {
+            mode: 'Catalogue art option', where: 'Option ' + (src.catalogueOption || '') + ' of ' + ((m && m.name) || 'its mockup'),
+            list: [
+                { key: 'carry', title: 'Another image set, carrying these pictures',
+                  body: 'A new option with its own item codes that starts with this option\'s images, so you can swap or reorder them.' },
+                { key: 'emptyOption', title: 'Another image set, empty',
+                  body: 'A new option with its own item codes and empty openings. Drop the images in on its spec page.' },
+                { key: 'more', title: 'Another layout or frame set...',
+                  body: 'The full catalogue list: a new arrangement for this spot, or a different set of frames.' },
+            ] };
+    }
+    return {
+        mode: 'Normal wall', where: (src.name || 'this wall'),
+        list: [
+            { key: 'variation', title: 'Layout variation',
+              body: 'The same pieces, to rearrange and show the client another option. Same item codes, so an edit on Items reaches both. Quantities do not change.' },
+            { key: 'again', title: 'Same art at another location',
+              body: 'An identical wall somewhere else (floor 2 gets what floor 1 has). Same item codes; each piece\'s quantity goes up by one.' },
+            { key: 'catalogue', title: 'Start catalogue options',
+              body: 'Turns this wall into a catalogue mockup: these pictures become option 1 and an empty option 2 is added for another image set.' },
+        ] };
+}
+function openCopyWallChooser() {
+    if (currentView !== 'elevation') return null;
+    const idx = currentElevIndex;
+    const src = elevations[idx];
+    if (!src) return null;
+    const c = _copyWallChoices(src);
+    const ov = document.createElement('div');
+    ov.className = 'frame-modal fm-nested copy-wall-chooser';
+    ov.setAttribute('data-modal-backdrop', '');
+    ov.style.display = 'flex';
+    const card = document.createElement('div');
+    card.className = 'cat-chooser';
+    card.style.cssText = 'background:var(--bg-panel); border:1px solid var(--border-color); border-radius:var(--r-8); padding:20px; width:520px; max-width:92vw; max-height:88vh; overflow:auto;';
+    const h = document.createElement('div');
+    h.style.cssText = 'font-family:var(--ui-display); font-size:var(--fs-120); letter-spacing:0.04em; text-transform:uppercase; color:var(--text-strong); margin-bottom:2px;';
+    h.textContent = 'Copy ' + c.where;
+    const sub = document.createElement('div');
+    sub.className = 'copy-wall-mode';
+    sub.style.cssText = 'font-size:var(--fs-70); color:var(--text-muted); margin-bottom:12px;';
+    sub.textContent = c.mode + '. What is the copy for?';
+    card.appendChild(h); card.appendChild(sub);
+    let pick = c.list[0].key;
+    const list = document.createElement('div');
+    list.style.cssText = 'display:flex; flex-direction:column; gap:6px; margin-bottom:12px;';
+    c.list.forEach(k => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cat-kind' + (k.key === pick ? ' active' : '');
+        b.setAttribute('data-kind', k.key);
+        b.innerHTML = '<strong></strong><span></span>';
+        b.querySelector('strong').textContent = k.title;
+        b.querySelector('span').textContent = k.body;
+        b.onclick = () => { pick = k.key; list.querySelectorAll('.cat-kind').forEach(x => x.classList.toggle('active', x === b)); };
+        b.ondblclick = () => go.click();
+        list.appendChild(b);
+    });
+    card.appendChild(list);
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; gap:8px; justify-content:flex-end;';
+    const cancel = document.createElement('button');
+    cancel.className = 'action-btn btn-secondary'; cancel.textContent = 'Cancel';
+    cancel.style.cssText = 'width:auto; padding:0 16px; height:30px;';
+    cancel.setAttribute('data-modal-close', '');
+    cancel.onclick = () => ov.remove();
+    const go = document.createElement('button');
+    go.className = 'action-btn'; go.textContent = 'Copy';
+    go.style.cssText = 'width:auto; padding:0 18px; height:30px;';
+    go.setAttribute('data-modal-initial', '');
+    go.onclick = () => { ov.remove(); duplicateCurrentElevation(pick); };
+    row.appendChild(cancel); row.appendChild(go);
+    card.appendChild(row);
+    ov.appendChild(card);
+    document.body.appendChild(ov);
+    try { go.focus(); } catch (e) {}
+    return ov;
+}
+function duplicateCurrentElevation(kind) {
     if (currentView !== 'elevation') return;
     const srcIdx = currentElevIndex;
     const src = elevations[srcIdx];
     if (!src) return;
+    if (kind === 'more') { openCatOptionChooser(srcIdx); return; }
+    if (kind === 'catalogue') {
+        if (_isCatalogueMaster(src) || _isCatalogueOption(src)) return;
+        // _catAddOption pushes the history entry; this only redraws the wall it changed.
+        if (!_catAddOptionOfKind(srcIdx, 'images', '')) return;
+        try { renderNavTabs(); const at = elevations.indexOf(src); if (at >= 0) switchView('elevation', at); } catch (e) {}
+        return;
+    }
+    if (kind === 'emptyOption') {
+        const m = _catMasterOf(src);
+        const mi = m ? elevations.indexOf(m) : -1;
+        if (mi >= 0) _catAddOption(mi);
+        return;
+    }
     // A catalogue mockup duplicates into an ART OPTION, not a layout variation: it mints
     // its own item codes and its own dashboard rows, and it stays linked to this wall for
     // geometry. Everything else duplicates exactly as it always has.
@@ -8425,8 +8731,14 @@ function duplicateCurrentElevation() {
     delete copy.catalogueOption;
     delete copy.catalogueMaster;
     copy.name = `${src.name} (Copy)`;
-    copy.isVariation = true;
-    copy.variationOfId = _elevId(src);
+    if (kind === 'again') {
+        // ANOTHER LOCATION, NOT A VARIATION: no flag, so recalculateDashboardQuantities
+        // counts its frames and each code's quantity goes up.
+        delete copy.isVariation; delete copy.variationOfId; delete copy.variationOf;
+    } else {
+        copy.isVariation = true;
+        copy.variationOfId = _elevId(src);
+    }
 
     // Insert right after the source so variations sit next to their
     // original in the tab strip. Then switch to it so the user lands
@@ -8436,7 +8748,6 @@ function duplicateCurrentElevation() {
     currentElevIndex = srcIdx + 1;
 
     renderNavTabs();
-    populateDashPushSelector();
     switchView('elevation', srcIdx + 1);
     recalculateDashboardQuantities();
     pushHistory();
@@ -8453,7 +8764,7 @@ function addNewElevationTab() {
         else if (ans.kind === 'new') wall = _placementMint(ans.cat, ans.set, true, ans.ctx).wall;
         const idx = wall ? elevations.indexOf(wall) : -1;
         if (idx < 0) return null;
-        renderNavTabs(); populateDashPushSelector(); switchView('elevation', idx);
+        renderNavTabs(); switchView('elevation', idx);
         return wall;
     });
 }
@@ -8466,6 +8777,7 @@ function _endTripIfWanderedTo(view) {
     if (_viewReturn && _viewReturn.at !== view) _viewReturn = null;
 }
 function switchView(viewType, index = 0) {
+    if (viewType !== 'elevation') { try { _focusEditEnd(true); } catch (e) {} }   // 20.92: leaving ends wall focus
     if (currentView === 'elevation' && elevations[currentElevIndex]) {
         elevations[currentElevIndex].wallW = parseFloat(document.getElementById('wallW').value) || 185;
         elevations[currentElevIndex].wallH = parseFloat(document.getElementById('wallH').value) || 108;
@@ -12220,7 +12532,6 @@ function _catAddOption(srcIdx, opts) {
     const _ci = elevations.indexOf(copy);
     if (_ci >= 0) currentElevIndex = _ci;
     renderNavTabs();
-    populateDashPushSelector();
     // From Deck Studio (`stay`) the designer is building options, not editing a wall, so
     // the view does not jump; the wall is loaded quietly so the editor's globals agree.
     if (_oo.stay) { try { _elevLoadWall(currentElevIndex); } catch (e) {} } else switchView('elevation', currentElevIndex);
@@ -12384,7 +12695,6 @@ function _catAddArrangement(srcIdx, opts) {
     const ni = elevations.indexOf(copy);
     if (ni >= 0) currentElevIndex = ni;
     renderNavTabs();
-    populateDashPushSelector();
     if (o.stay) { try { _elevLoadWall(currentElevIndex); } catch (e) {} } else switchView('elevation', currentElevIndex);
     recalculateDashboardQuantities();
     if (typeof renderDashTable === 'function') renderDashTable();
@@ -12773,17 +13083,18 @@ function openCatalogueOverview() {
     return ov;
 }
 // The panel section on any deck page that belongs to a wall.
-function _dsOptionsInto(t, desc) {
+// folded (21.06): starts closed, for the per-piece panel that has to fit on one screen.
+function _dsOptionsInto(t, desc, folded) {
     const idx = _catWallIdxForDesc(desc);
     if (idx < 0) return null;
     const wall = elevations[idx];
     const place = _catPlacementOfWall(wall);
-    const body = _dsSection(t, 'Options', 'catoptions', true,
+    const body = _dsSection(t, 'Options', 'catoptions', !folded,
         'Offer more than one choice for this spot: different images, a different arrangement, or different frames. Each option gets its own pages, they all share one pin on the plan, and the Options map shows them as a tree.');
     const n = place ? _catPlacementWalls(place).length : 0;
     const line = document.createElement('div');
     line.style.cssText = 'font-size:var(--fs-65); color:var(--text-muted); margin-bottom:7px;';
-    line.textContent = place ? (place + ' has ' + n + ' option' + (n === 1 ? '' : 's') + '.') : 'One arrangement so far. Add an option to offer a choice here.';
+    line.textContent = place ? (place + ' has ' + n + ' option' + (n === 1 ? '' : 's') + '.') : 'One arrangement so far.';   // 21.22: the button below says the rest, in one line not two
     body.appendChild(line);
     const row = document.createElement('div');
     row.style.cssText = 'display:flex; gap:6px;';
@@ -12870,32 +13181,9 @@ function fitFlatGraphicsToWallAction() {
     initElevControls(); drawElevAll();
     if (typeof pushHistory === 'function') pushHistory();
 }
-function populateDashPushSelector() {
-    const select = document.getElementById('dashPushSelector');
-    if(!select) return;
-    select.innerHTML = '<option value="">-- Push to Wall --</option>';
-    elevations.forEach((e, idx) => {
-        const opt = document.createElement('option'); opt.value = idx; opt.textContent = e.name; select.appendChild(opt);
-    });
-    // A wallcovering IS a wall, 1:1, in a way framed art never is — so "put this
-    // somewhere" is usually "give it its own wall". This lives HERE rather than firing
-    // off the product dropdown for a specific reason: loadDashDataIntoControls calls
-    // handleDashProductChange on every row SELECTION, so auto-creating there would
-    // spawn one elevation per flat row every time you clicked through a loaded
-    // project, leave an orphan wall whenever you switched product and back, and drift
-    // the quantities (recalculateDashboardQuantities derives qty from frame counts).
-    // Push to Wall is already the deliberate gesture, so it can't misfire.
-    const row = dashProjectData[dashSelectedRowIndex];
-    if (row && _isFlatGraphic(row.product)) {
-        const nw = document.createElement('option');
-        nw.value = '__new__';
-        nw.textContent = '+ New elevation for this graphic';
-        select.appendChild(nw);
-    }
-}
 
-// ONE way to turn a dashboard row into a frame on a wall: Push to Wall and the floorplan
-// frame-set mockup both build frames here, so the two cannot disagree about which fields
+// ONE way to turn a dashboard row into a frame on a wall: the floorplan frame-set mockup
+// and + Add Wall's flat-graphic wall (_flatGraphicWall) both build frames here, so the two cannot disagree about which fields
 // a placed frame carries. `factor` converts dashUnit to elevUnit; x/y are elevUnit.
 function _elevFrameFromRow(f, factor, x, y, letter) {
     return {
@@ -12921,78 +13209,6 @@ function _elevFrameFromRow(f, factor, x, y, letter) {
         selected: false,
         distToggles: { ceiling: false, floor: false, left: false, right: false }
     };
-}
-function pushFrameToElevation() {
-    const select = document.getElementById('dashPushSelector');
-    if (select.value === "") { _toast('No wall chosen', 'Pick the elevation to push to first.'); return; }
-    const f0 = dashProjectData[dashSelectedRowIndex];
-    // "New elevation for this graphic": make the wall, name it after the piece, set it
-    // to EGD mode and select it, then fall through to the normal push. The graphic then
-    // gets fitted and pinned by the flat-graphic branch at the end of this function, so
-    // one click gives a wall with the wallcovering already filling it.
-    let _newIdx = null;
-    if (select.value === '__new__') {
-        if (!f0 || !_isFlatGraphic(f0.product)) { _toast('Not a flat graphic', 'Select a wallcovering or window film item first.'); return; }
-        const name = ((f0.location || '').trim() || (f0.id || '').trim() || 'Wallcovering');
-        // Wall size in elevUnit. The graphic's own overall size is the best first guess
-        // for the wall it covers; the studio wall height stands in when it looks unset.
-        const _f = unitFactor(dashUnit, elevUnit);
-        const gW = (parseFloat(f0.extW) || 0) * _f, gH = (parseFloat(f0.extH) || 0) * _f;
-        const stdH = 108 * unitFactor('in', elevUnit);
-        elevations.push({
-            name: name,
-            frames: [],
-            wallW: gW > 0 ? gW : (185 * unitFactor('in', elevUnit)),
-            // Add the baseboard back on: the graphic sits ABOVE it, so a wall exactly the
-            // graphic's height would leave nowhere for it and fit-to-wall would then
-            // shrink the graphic to suit — the wall driving the piece instead of the
-            // other way round.
-            wallH: gH > 0 ? (gH + (parseFloat(getBaseboardHeight()) || 0)) : stdH,
-            personPos: { x: -60 * unitFactor('in', elevUnit) },
-            groupDims: [], customLines: [],
-            egdWall: true
-        });
-        _newIdx = elevations.length - 1;
-        currentElevIndex = _newIdx;
-        _elevLoadWall(currentElevIndex);
-        renderNavTabs();
-        // Rebuild the selector so the new wall HAS an option, then point at it. A
-        // <select> silently ignores a value with no matching option, so assigning the
-        // index before repopulating left it on '__new__' and parseInt gave NaN.
-        populateDashPushSelector();
-        select.value = String(_newIdx);
-    }
-    // The index comes from the local, not from re-reading the DOM — the round trip
-    // above is a convenience for the user's next click, not the source of truth.
-    const eIdx = (_newIdx != null) ? _newIdx : parseInt(select.value);
-    const targetElev = elevations[eIdx];
-    if (!targetElev) { _toast('That wall is gone', 'The elevation was deleted. Pick another one.'); return; }
-    const f = dashProjectData[dashSelectedRowIndex];
-    
-    let factor = unitFactor(dashUnit, elevUnit);
-    let startX = 10;
-    if (targetElev.frames.length > 0) {
-        let maxRight = 0;
-        targetElev.frames.forEach(fr => { if (fr.x + fr.w > maxRight) maxRight = fr.x + fr.w; });
-        startX = maxRight + 10;
-    }
-
-    targetElev.frames.push(_elevFrameFromRow(f, factor, startX, 10, getElevLetter(targetElev.frames.length)));
-    
-    // Same auto-fit rule as Add & Arrange - see _shouldAutoFitFlat. Gated, because
-    // this overwrites the size typed in the dashboard.
-    {
-        const _newF = targetElev.frames[targetElev.frames.length - 1];
-        if (_shouldAutoFitFlat(targetElev, _newF) && fitFlatGraphicToWall(targetElev, _newF)) {
-            if (typeof renderDashTable === 'function') renderDashTable();
-            if (typeof loadDashDataIntoControls === 'function' && dashProjectData[dashSelectedRowIndex]) {
-                loadDashDataIntoControls(dashProjectData[dashSelectedRowIndex]);
-            }
-        }
-    }
-    recalculateDashboardQuantities();
-    pushHistory();
-    _toast('Pushed to wall', f.id + ' is on ' + targetElev.name + '.');
 }
 
 
@@ -15403,12 +15619,6 @@ function handleDashProductChange(shouldSync = true) {
     // current state. CSV export picks up data.product directly.
     if (data) data.product = val;
 
-    // Push to Wall gains a "new elevation for this graphic" option on a flat-graphic
-    // row, so its list depends on which row is selected. This function is the one
-    // place that runs on BOTH a product change and a row selection
-    // (loadDashDataIntoControls calls it), and it sits above every early return
-    // below — the canvas and flat branches both return before the end.
-    if (typeof populateDashPushSelector === 'function') populateDashPushSelector();
 
     // Frameless Canvas AND flat graphics: no frame applies, so visually disable the
     // Frame Style section and the Fr.W / Fr.H / Rabbet cells. The data underneath
@@ -18333,12 +18543,15 @@ function _fbShareGrouping(g) {
 }
 // Pick = the existing dropdown path, so a frame chosen here is applied exactly as before.
 function _fbPick(rec) {
+    // 21.17: the tour SHOWS the library (_tourShowFrameLibrary); a pick never lands while it is open.
+    if (typeof _tourIsOpen === 'function' && _tourIsOpen()) return;
     const v = document.getElementById('libVendor'), c = document.getElementById('libCollection');
     if (!v || !c) return;
     v.value = rec.vendor; updateDashCollectionDropdown();
     c.value = rec.collection; updateDashCustomSwatchDropdown();
     _fbClose();
     loadDashFromCustomLibrary(rec.idx);
+    _pieceRefreshAll();   // 20.93: a pick made from the piece panel shows there at once
 }
 
 function loadDashCustomSwatch(e) {
@@ -20118,18 +20331,19 @@ const _ELEV_CAP_QUALITY = {
     print:    { w: 6000, q: 0.97 }
 };
 const PDF_FONT_FACES = [
-    // Aliases first; real files for the same family+style later override them,
-    // so optional weights are picked up automatically when the TTFs exist.
+    // Aliases first; real files for the same family+style later override them.
+    // 21.13: ONLY FILES THAT SHIP ARE LISTED. Druk-Medium.ttf (not licensed: the Commercial
+    // Type licence covers Druk Bold only) and MessinaSerif-BoldItalic.ttf (only an .otf
+    // exists) were listed "for when they exist" and 404'd on every load. Add a line here
+    // AND the file in fonts/ together; test_font_files_exist.js checks every name.
     { file: 'Druk-Bold.ttf',                  family: 'Druk',    style: 'bold' },
     { file: 'Druk-Bold.ttf',                  family: 'Druk',    style: 'normal' },
     { file: 'Druk-Bold.ttf',                  family: 'Druk',    style: 'italic' },
     { file: 'Druk-Bold.ttf',                  family: 'Druk',    style: 'bolditalic' },
-    { file: 'Druk-Medium.ttf',                family: 'Druk',    style: 'normal' },
     { file: 'MessinaSerif-Regular.ttf',       family: 'Messina', style: 'normal' },
     { file: 'MessinaSerif-Bold.ttf',          family: 'Messina', style: 'bold' },
     { file: 'MessinaSerif-RegularItalic.ttf', family: 'Messina', style: 'italic' },
     { file: 'MessinaSerif-Bold.ttf',          family: 'Messina', style: 'bolditalic' },
-    { file: 'MessinaSerif-BoldItalic.ttf',    family: 'Messina', style: 'bolditalic' },
 ];
 let _pdfFontB64 = null;       // { filename: base64 } — fetched once per session
 // WHICH BRAND FACES HAVE BYTES, for the SESSION — not which ones a particular
@@ -20189,11 +20403,9 @@ async function _loadEditorBrandFontsInner() {
     _editorFontsStarted = true;
     const defs = [
         { file: 'Druk-Bold.ttf',                  family: 'Druk',    weight: '700', style: 'normal' },
-        { file: 'Druk-Medium.ttf',                family: 'Druk',    weight: '500', style: 'normal' },
         { file: 'MessinaSerif-Regular.ttf',       family: 'Messina', weight: '400', style: 'normal' },
         { file: 'MessinaSerif-Bold.ttf',          family: 'Messina', weight: '700', style: 'normal' },
-        { file: 'MessinaSerif-RegularItalic.ttf', family: 'Messina', weight: '400', style: 'italic' },
-        { file: 'MessinaSerif-BoldItalic.ttf',    family: 'Messina', weight: '700', style: 'italic' }
+        { file: 'MessinaSerif-RegularItalic.ttf', family: 'Messina', weight: '400', style: 'italic' }
     ];
     // One face failing must not take the other five with it, so each settles on
     // its own and the results are counted afterwards.
@@ -20265,11 +20477,15 @@ let _curPageKey = null;
 // frame. Recorded rather than recomputed because the layout logic (bottom anchoring,
 // the as-hung scale, the spec-line clamp) lives in the renderer and nowhere else.
 const _specArtRects = {};
-function _specArtRectAdd(id, x, y, w, h) {
-    if (!_curPageKey || !id || !(w > 0) || !(h > 0)) return;
+// doc (21.05): the render's own list, as the plan rects have had since 18.26. Filed under the one
+// global _curPageKey, a rail thumbnail rendering at the same time as the centre landed its rects
+// under the centre page's key, so the hover layer on the art (_dsArtHotspots) sat off the frame.
+function _specArtRectAdd(id, x, y, w, h, doc) {
+    if (!id || !(w > 0) || !(h > 0)) return;
+    if (doc && Array.isArray(doc._artRects)) { doc._artRects.push({ id: id, x: x, y: y, w: w, h: h }); return; }
+    if (!_curPageKey) return;
     (_specArtRects[_curPageKey] = _specArtRects[_curPageKey] || []).push({ id: id, x: x, y: y, w: w, h: h });
 }
-function _specArtRectsReset() { if (_curPageKey) { _specArtRects[_curPageKey] = []; } }
 // ...and where its FLOORPLAN thumbnail landed, with the level it shows. The PDF turns it
 // into a link to that level's floorplan page and Deck Studio into a click-through, which
 // is the half of the round trip the floorplan page (whose key list and pins already link
@@ -20281,6 +20497,7 @@ function _linkSpecPlanRects(doc, key, levelPages, firstKey) {
     try {
         const list = (doc && doc._planKey === key && Array.isArray(doc._planRects)) ? doc._planRects : (_specPlanRects[key] || []);
         list.forEach(q => {
+            if (q.noLink) return;
             const pg = (levelPages && levelPages[q.level]) || firstKey;
             if (pg && typeof doc.link === 'function') doc.link(q.x, q.y, q.w, q.h, { pageNumber: pg });
         });
@@ -20294,14 +20511,39 @@ function _linkSpecPlanRects(doc, key, levelPages, firstKey) {
 // plan was a dead button. The list now rides on the render's own `doc` (a CanvasPdfRec
 // per preview, one jsPDF page at a time in the export) and is swapped in WHOLE when the
 // page is done, so a half-drawn or interleaved render can never mix two pages' rects.
-function _specPlanRectsBegin(doc, key) { if (doc) { doc._planKey = key || null; doc._planRects = []; } }
-function _specPlanRectsCommit(doc) { if (doc && doc._planKey && Array.isArray(doc._planRects)) _specPlanRects[doc._planKey] = doc._planRects; }
+// THE NEWEST RENDER WINS (21.05). A rail thumbnail that started before an edit and awaited a wall
+// capture could finish after the centre's render and commit the old layout last: the hover layer
+// on the art then sat where the piece was before it was resized. A render that started earlier
+// than the one already committed for that page leaves the lists alone.
+let _specRectSeq = 0;
+const _specRectSeqOf = {};
+// WHERE EACH PART OF A SPEC PAGE LANDED (21.06): { pageKey: [{ k, x, y, w, h }] }, k one of frame,
+// plan, elev, art, spec. The panel outlines a part on the page while its control is pointed at.
+const _specSlotRects = {};
+function _specSlotMark(doc, k, x, y, w, h) {
+    if (!doc || !Array.isArray(doc._slotRects) || !k || !(w > 0) || !(h > 0)) return;
+    doc._slotRects.push({ k: k, x: x, y: y, w: w, h: h });
+}
+function _specPlanRectsBegin(doc, key) { if (doc) { doc._planKey = key || null; doc._planRects = []; doc._artRects = []; doc._slotRects = []; doc._rectSeq = ++_specRectSeq; } }
+function _specPlanRectsCommit(doc) {
+    if (!doc || !doc._planKey) return;
+    if (doc._rectSeq && (_specRectSeqOf[doc._planKey] || 0) > doc._rectSeq) return;
+    if (doc._rectSeq) _specRectSeqOf[doc._planKey] = doc._rectSeq;
+    if (Array.isArray(doc._planRects)) _specPlanRects[doc._planKey] = doc._planRects;
+    if (Array.isArray(doc._artRects)) _specArtRects[doc._planKey] = doc._artRects;
+    if (Array.isArray(doc._slotRects)) _specSlotRects[doc._planKey] = doc._slotRects;
+}
 // `elev` marks an ELEVATION thumbnail (18.27): in Deck Studio it opens that wall, with a
 // way back, instead of the floorplan. The PDF still links it to the floorplan, as before.
-function _specPlanRectAdd(doc, x, y, w, h, level, elev) {
+// opts.big (20.92): the page's main drawing (breaker / install). It opens on DOUBLE-click,
+// so a click there still selects, deselects and draws. opts.noLink keeps it out of the PDF
+// (a click on the big drawing in a PDF should not jump to the floorplan).
+function _specPlanRectAdd(doc, x, y, w, h, level, elev, opts) {
     if (!doc || !Array.isArray(doc._planRects) || !(w > 0) || !(h > 0)) return;
     const q = { x: x, y: y, w: w, h: h, level: _deckLvlOf(level) };
     if (elev) { q.kind = 'elev'; q.elevId = _elevId(elev); }
+    if (opts && opts.big) q.big = true;
+    if (opts && opts.noLink) q.noLink = true;
     doc._planRects.push(q);
 }
 // Set to {} for the duration of a PDF build; records which page numbers had a
@@ -21524,7 +21766,9 @@ function _drawFrameRecPage(doc, logos, pageNum, meta, pageArg) {
         return;
     }
 
-    const cfg = _frameRecCfg();
+    // A page may carry its own layout (21.03: the workbench sample steps through the columns
+    // without touching the deck's setting).
+    const cfg = (pageArg && !Array.isArray(pageArg) && pageArg.cfg) || _frameRecCfg();
     let contentTop = B.body + _subtitleClear();
     // Optional group header (vendor or type) at the top of the page.
     if (pageHeader) {
@@ -21679,13 +21923,247 @@ const STUDIO_COPYRIGHT = 'All rights reserved. No part of this document may be r
 // designers can match the project palette.
 const TIMELINE_PALETTE = ['#E8556B', '#A5243D', '#5A1E37', '#1F4E79', '#2E8B6F', '#C07B2E', '#3D3D5C', '#6B4E9A'];
 const DEFAULT_TIMELINE = 'Discovery | Art Location Plan Approval\nConcept | Concept Approval\nArtwork Selection & Design Development | Artwork Approval\nProcurement | Final Specification Approval; Final Quote & PO; Final budget reconciliation\nInstall | Finished Install Approval';
-function _timelineNotes(i) {
+// What the PAGE draws under stage i: nothing while Dates under stages is off (21.19).
+function _timelineNotes(i) { return _tlDatesOn() ? _tlNoteRows(i) : []; }
+// ── DATES UNDER STAGES (21.19) ─────────────────────────────────────────────────
+// "the dates below stages ... designers will not know they need to fill it in. Should be a check
+// box and maybe when its on you fill it in on the page, or have a dropdown of choices" (Jordan).
+// The dates were a textarea per stage in a hidden "Q3 2023 | Installation" syntax. Now a switch
+// (editorialContent.timelineDates) turns them on for the page; each stage gets a date field with
+// a list of choices and an optional "what happens" field. Turning it on writes TBD into every
+// stage that has none, so the page shows where the dates go (Preflight warns while one reads TBD).
+// Turning it off hides them from the page and keeps what was typed. A project from before has no
+// switch: its dates show if it has any. Stored as before, "date | text" lines in timelineNotes[i],
+// so every renderer reads them through _timelineNotes unchanged.
+function _tlNoteRows(i) {
     const n = (editorialContent.timelineNotes || {})[i];
     if (!n) return [];
     return ('' + n).split('\n').map(l => l.trim()).filter(Boolean).map(l => {
         const p = l.split(/\s*\|\s*/);
         return { date: p[0] || '', text: p.slice(1).join(' | ') };
     });
+}
+function _tlDatesOn() {
+    const v = editorialContent.timelineDates;
+    if (v === true || v === false) return v;
+    return _timelineStages().some((s, i) => _tlNoteRows(i).length > 0);
+}
+function _tlWriteNotes(i, rows) {
+    editorialContent.timelineNotes = editorialContent.timelineNotes || {};
+    const clean = (v) => String(v || '').replace(/[|\n]/g, ' ').trim();
+    const lines = (rows || []).map(r => ({ d: clean(r.date), t: clean(r.text) })).filter(r => r.d || r.t)
+        .map(r => r.d + (r.t ? ' | ' + r.t : ''));
+    if (lines.length) editorialContent.timelineNotes[i] = lines.join('\n');
+    else delete editorialContent.timelineNotes[i];
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+}
+function _tlSetDatesOn(on) {
+    editorialContent.timelineDates = !!on;
+    if (on) _timelineStages().forEach((s, i) => { if (!_tlNoteRows(i).length) _tlWriteNotes(i, [{ date: 'TBD', text: '' }]); });
+    if (typeof pushHistory === 'function') pushHistory();
+    if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    _dsRenderTools(); _dsRenderCenter(); _dsRenderRail();
+}
+// The list behind every date field: TBD, the next six quarters, the next six months (21.21: the
+// app's own menu, so it always shows the whole list; a native datalist only offered what matched).
+function _tlDateChoices(now) {
+    const d = now || new Date();
+    const out = ['TBD'];
+    let q = Math.floor(d.getMonth() / 3), y = d.getFullYear();
+    for (let k = 0; k < 6; k++) { out.push('Q' + (q + 1) + ' ' + y); q++; if (q > 3) { q = 0; y++; } }
+    const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    let m = d.getMonth(); y = d.getFullYear();
+    for (let k = 0; k < 6; k++) { out.push(M[m] + ' ' + y); m++; if (m > 11) { m = 0; y++; } }
+    return out;
+}
+// 21.20: quick choices for "What happens" ("keep the TBD but maybe have some instant fill text to
+// choose from", Jordan): the stage's own approvals first, then the milestones studio decks use.
+const TL_WHAT_CHOICES = ['Kick-off meeting', 'Site visit', 'Art location plan', 'Concept presentation', 'Client review',
+    'Artwork presentation', 'Artwork approval', 'Final specification', 'Quote & PO', 'Production', 'Shipping',
+    'Delivery to site', 'Installation', 'Final walkthrough'];
+function _tlWhatChoices(stage) {
+    const out = [];
+    ((stage && stage.milestones) || []).concat(TL_WHAT_CHOICES).forEach(v => { v = String(v || '').trim(); if (v && out.indexOf(v) < 0) out.push(v); });
+    return out;
+}
+// Preflight: a stage date the page would print as TBD.
+function _timelinePreflight(pages) {
+    const out = [];
+    const pi = (pages || []).findIndex(d => d && d.kind === 'card' && d.type === 'timeline');
+    if (pi < 0 || _timelineStyle() !== 'pills' || !_tlDatesOn()) return out;
+    _timelineStages().forEach((s, i) => {
+        if (_tlNoteRows(i).some(r => /^tbd$/i.test(r.date))) out.push({ sev: 'warn', text: 'Process & Timeline: the ' + (s.label || 'stage ' + (i + 1)) + ' date still reads TBD. Pick one in the page panel, or switch Dates under stages off.', idx: pi });
+    });
+    return out;
+}
+// THE STAGES + APPROVALS PANEL (21.19, "shorten the process and timeline panel"). It was 1396px
+// against 783 of room: four font rows and a pill slider always open, and five 170px stage cards.
+// Type folds away; each stage is one card (colour, name, stem, move, delete on one row, the
+// approvals, then its dates when they are on); the colour quick picks ride on the Stages heading.
+function _tlPanelPillsInto(t, styRow) {
+    const redraw = () => { if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderCenter(); _dsRenderRail(); };
+    const tiny = (txt, title, fn, w) => {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.title = title || '';
+        b.className = 'action-btn btn-secondary'; b.style.cssText = 'height:22px; padding:0 ' + (w ? 0 : 7) + 'px; width:' + (w ? w + 'px' : 'auto') + '; min-width:0; font-size:var(--fs-60); flex:0 0 auto;';
+        b.onclick = fn; return b;
+    };
+    // TYPE, folded: the title, pill, approval and date faces, and the pill size.
+    const ty = _dsSection(t, 'Style and type', 'tltype', false, 'Stages + approvals or Classic dots, then the face, weight and size of the title, the stage pills, the approvals and the dates. Druk only ships in Bold; Regular falls back to the same weight.');
+    ty.setAttribute('data-tl', 'type');
+    if (styRow) { styRow.style.margin = '6px 0 6px'; ty.appendChild(styRow); }
+    const fsRow = document.createElement('div'); fsRow.style.cssText = 'display:flex; align-items:center; gap:8px; margin:6px 0 8px;';
+    const fsLab = document.createElement('div'); fsLab.textContent = 'Pill text'; fsLab.style.cssText = 'flex:0 0 62px; font-size:var(--fs-60); color:var(--text-main);';
+    const fsIn = document.createElement('input'); fsIn.type = 'range'; fsIn.min = '8'; fsIn.max = '16'; fsIn.step = '0.5'; fsIn.value = _timelinePillFs(); fsIn.style.cssText = 'flex:1;';
+    const fsVal = document.createElement('div'); fsVal.textContent = _timelinePillFs() + 'pt'; fsVal.style.cssText = 'font-size:var(--fs-60); color:var(--text-main); width:34px; text-align:right;';
+    fsIn.oninput = () => { editorialContent.timelinePillFs = parseFloat(fsIn.value); fsVal.textContent = fsIn.value + 'pt'; redraw(); };
+    fsRow.appendChild(fsLab); fsRow.appendChild(fsIn); fsRow.appendChild(fsVal); ty.appendChild(fsRow);
+    editorialContent.timelineFonts = editorialContent.timelineFonts || {};
+    const fontRow = (label, area, withSize) => {
+        const cfg = _tlF(area);
+        const row = document.createElement('div'); row.style.cssText = 'display:flex; align-items:center; gap:5px; margin-bottom:4px;';
+        const lb = document.createElement('div'); lb.textContent = label; lb.style.cssText = 'flex:0 0 62px; font-size:var(--fs-60); color:var(--text-main);';
+        const famS = _fillFontSelect(document.createElement('select'), cfg.f, 'sans'); famS.style.cssText = 'flex:1; min-width:0; height:24px; font-size:var(--fs-60);';
+        const wS = document.createElement('select'); wS.style.cssText = 'flex:0 0 66px; height:24px; font-size:var(--fs-60);';
+        [['normal', 'Regular'], ['bold', 'Bold']].forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; if (cfg.w === v) o.selected = true; wS.appendChild(o); });
+        let szI = null;
+        const upd = () => {
+            const o = editorialContent.timelineFonts[area] = editorialContent.timelineFonts[area] || {};
+            o.f = famS.value; o.w = wS.value;
+            if (withSize && szI) o.s = parseFloat(szI.value) || 0;
+            redraw();
+        };
+        famS.onchange = upd; wS.onchange = upd;
+        row.appendChild(lb); row.appendChild(famS); row.appendChild(wS);
+        if (withSize) {
+            szI = document.createElement('input'); szI.type = 'number'; szI.min = '5'; szI.max = '40'; szI.step = '0.5'; szI.value = cfg.s;
+            szI.style.cssText = 'flex:0 0 48px; height:24px; font-size:var(--fs-60); padding:0 4px;';
+            szI.oninput = upd; row.appendChild(szI);
+        }
+        ty.appendChild(row);
+    };
+    fontRow('Title', 'title', true); fontRow('Pills', 'pill', false); fontRow('Approvals', 'appr', true); fontRow('Dates', 'notes', true);
+
+    // STAGES heading, with the colour quick picks on it.
+    const stages = _timelineStages();
+    editorialContent.timelineColors = editorialContent.timelineColors || {};
+    const hd = document.createElement('div'); hd.style.cssText = 'display:flex; align-items:center; gap:5px; margin:2px 0 3px;';
+    const hl = document.createElement('div'); hl.textContent = 'Stages'; hl.style.cssText = 'flex:1; font-size:var(--fs-60); font-weight:600; text-transform:uppercase; letter-spacing:0.12em; color:var(--text-muted);';
+    hd.appendChild(hl);
+    hd.appendChild(tiny('All black', 'Farmboy default: black pills', () => { editorialContent.timelineColors = {}; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderTools(); _dsRenderCenter(); _dsRenderRail(); }));
+    hd.appendChild(tiny('Palette', 'Colour each stage from the palette', () => { editorialContent.timelineColors = {}; _timelineStages().forEach((s, i) => { editorialContent.timelineColors[i] = TIMELINE_PALETTE[i % TIMELINE_PALETTE.length]; }); if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderTools(); _dsRenderCenter(); _dsRenderRail(); }));
+    t.appendChild(hd);
+    // DATES UNDER STAGES: the switch, then a date field on each stage while it is on.
+    const datesOn = _tlDatesOn();
+    const dsw = _dsSwitch(datesOn, 'Dates under stages', 'A date (and what happens then) under each stage on the page. Off hides them and keeps what you typed.', () => _tlSetDatesOn(!datesOn));
+    dsw.setAttribute('data-tl', 'dates');
+    dsw.style.marginBottom = '4px';
+    t.appendChild(dsw);
+    { const old = document.getElementById('tlDateChoices'); if (old) old.remove(); }   // 21.21: menus, not datalists
+
+    stages.forEach((s, i) => {
+        const blk = document.createElement('div'); blk.className = 'tl-stage'; blk.setAttribute('data-tl-stage', String(i));
+        blk.style.cssText = 'border:1px solid var(--border-color); border-radius:var(--r-6); padding:4px; margin-bottom:2px; display:flex; flex-direction:column; gap:3px;';
+        const row = document.createElement('div'); row.style.cssText = 'display:flex; align-items:center; gap:4px;';
+        const sw = document.createElement('input'); sw.type = 'color'; sw.value = _timelineColor(i); sw.title = 'Pill colour (All black resets every stage)';
+        sw.style.cssText = 'flex:0 0 22px; width:22px; height:22px; padding:0; border:none; background:none;';
+        sw.oninput = () => { editorialContent.timelineColors[i] = sw.value; redraw(); };
+        const nmI = document.createElement('input'); nmI.type = 'text'; nmI.value = s.label || ''; nmI.placeholder = 'Stage name';
+        nmI.style.cssText = 'flex:1; min-width:0; height:22px; font-size:var(--fs-65); font-weight:700; padding:0 6px;';
+        nmI.onchange = () => { const st2 = _timelineStages(); st2[i].label = nmI.value; _tlWriteStages(st2); };
+        row.appendChild(sw); row.appendChild(nmI);
+        const move = (dir) => {
+            const st2 = _timelineStages(), j = i + dir; if (j < 0 || j >= st2.length) return;
+            const order = st2.map((_, k) => k); [st2[j], st2[i]] = [st2[i], st2[j]]; [order[j], order[i]] = [order[i], order[j]];
+            _tlWriteStages(st2, order);
+        };
+        row.appendChild(tiny('\u25b2', 'Move stage left', () => move(-1), 20));
+        row.appendChild(tiny('\u25bc', 'Move stage right', () => move(1), 20));
+        row.appendChild(tiny('\u2715', 'Delete stage', () => _confirmDestroy({
+            title: 'Delete the \u201C' + (s.label || 'Stage ' + (i + 1)) + '\u201D stage?',
+            body: 'Its approvals and dates go with it.',
+            undoable: true,
+            onConfirm: () => {
+                const st2 = _timelineStages(); const order = st2.map((_, k) => k);
+                st2.splice(i, 1); order.splice(i, 1);
+                _tlWriteStages(st2, order);
+                if (typeof pushHistory === 'function') pushHistory();
+            },
+        }), 20));
+        blk.appendChild(row);
+        // Approvals: one per line; the first is the circle, the rest dashed boxes.
+        const ap = document.createElement('textarea'); ap.rows = Math.max(1, (s.milestones || []).length);
+        ap.placeholder = 'Approval (none: leave empty)';
+        ap.title = 'One approval per line. The first is the circle above the line; any others are dashed boxes.';
+        ap.style.cssText = 'flex:1; min-width:0; box-sizing:border-box; font-size:var(--fs-65); line-height:1.3; padding:2px 6px; resize:vertical; min-height:22px;';
+        ap.value = (s.milestones || []).join('\n');
+        ap.onchange = () => { const st2 = _timelineStages(); st2[i].milestones = ap.value.split('\n').map(l => l.trim()).filter(Boolean); _tlWriteStages(st2); };
+        // The stem choice sits beside the approvals it belongs to.
+        const apRow = document.createElement('div'); apRow.style.cssText = 'display:flex; align-items:flex-start; gap:4px;';
+        apRow.appendChild(ap);
+        if ((s.milestones || []).length) {
+            editorialContent.timelineStemPos = editorialContent.timelineStemPos || {};
+            const stS = document.createElement('select'); stS.title = 'Approval stem: where the line up to the approval leaves the timeline (before the pill, after it, or straight up from it)';
+            stS.style.cssText = 'flex:0 0 66px; height:22px; font-size:var(--fs-60);';
+            [['before', 'Before'], ['after', 'After'], ['pill', 'Up']].forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; if (_tlStemPos(i) === v) o.selected = true; stS.appendChild(o); });
+            stS.onchange = () => { editorialContent.timelineStemPos[i] = stS.value; redraw(); };
+            apRow.appendChild(stS);
+        }
+        blk.appendChild(apRow);
+        if (datesOn) {
+            const rows = _tlNoteRows(i); if (!rows.length) rows.push({ date: '', text: '' });
+            rows.forEach((r, k) => {
+                const dr = document.createElement('div'); dr.style.cssText = 'display:flex; align-items:center; gap:4px;'; dr.setAttribute('data-tl-date', i + ':' + k);
+                // 21.21: THE APP'S OWN MENUS ("the drop menus are buggy ... glitchy", Jordan). A native
+                // datalist filters by what is already typed, so a date reading TBD offered only TBD and a
+                // filled blurb offered nothing. The date is a button that opens the whole list (and Type a
+                // date... for anything else); What happens stays typable with a menu button beside it.
+                const commit = (d, tx) => { r.date = d; r.text = tx; rows[k] = r; _tlWriteNotes(i, rows); _dsRenderCenter(); _dsRenderRail(); };
+                const dI = document.createElement('button'); dI.type = 'button'; dI.className = 'tl-date-btn';
+                dI.setAttribute('data-tl-date-btn', i + ':' + k);
+                dI.title = 'The date under this stage: TBD, a quarter, a month, or type your own';
+                dI.innerHTML = '<span class="tl-date-val"></span><span class="tl-caret">\u25be</span>';
+                dI.querySelector('.tl-date-val').textContent = r.date || 'Date';
+                if (!r.date) dI.classList.add('empty');
+                const setDate = (v) => { r.date = v; dI.querySelector('.tl-date-val').textContent = v || 'Date'; dI.classList.toggle('empty', !v); commit(v, tI.value); };
+                dI.onclick = (e) => {
+                    e.stopPropagation();
+                    const ch = _tlDateChoices();
+                    const it = (v) => ({ label: v, on: r.date === v, onClick: () => setDate(v) });
+                    _frameMenu(dI, [{ head: 'NOT SET YET' }, it('TBD'), { head: 'QUARTER' }].concat(ch.slice(1, 7).map(it), [{ head: 'MONTH' }], ch.slice(7).map(it), [{ head: '' },
+                        { label: 'Type a date\u2026', hint: 'e.g. Spring 2027, March 15', onClick: () => _askText('Date under ' + (s.label || 'this stage'), 'Date', r.date === 'TBD' ? '' : r.date, 'Use date').then(v => { if (v != null) setDate(v); }) }]));
+                };
+                const tI = document.createElement('input'); tI.type = 'text'; tI.value = r.text; tI.placeholder = 'What happens (optional)';
+                tI.style.cssText = 'flex:1; min-width:0; height:22px; font-size:var(--fs-65); padding:0 6px;';
+                tI.onchange = () => commit(r.date, tI.value);
+                tI.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); tI.blur(); } };
+                const tM = document.createElement('button'); tM.type = 'button'; tM.className = 'action-btn btn-secondary tl-what-btn';
+                tM.setAttribute('data-tl-what-btn', i + ':' + k);
+                tM.textContent = '\u25be'; tM.title = 'Quick picks: this stage\u2019s approvals, then the usual milestones';
+                tM.style.cssText = 'flex:0 0 18px; width:18px; height:22px; padding:0; font-size:var(--fs-60); min-width:0;';
+                tM.onclick = (e) => {
+                    e.stopPropagation();
+                    const own = (s.milestones || []).map(v => String(v || '').trim()).filter(Boolean);
+                    const it = (v) => ({ label: v, onClick: () => { tI.value = v; commit(r.date, v); } });
+                    const rest = _tlWhatChoices(s).filter(v => own.indexOf(v) < 0);
+                    _frameMenu(tM, (own.length ? [{ head: 'THIS STAGE\u2019S APPROVALS' }].concat(own.map(it)) : []).concat([{ head: 'MILESTONES' }], rest.map(it),
+                        tI.value ? [{ head: '' }, { label: 'Clear', onClick: () => { tI.value = ''; commit(r.date, ''); } }] : []));
+                };
+                dr.appendChild(dI); dr.appendChild(tI); dr.appendChild(tM);
+                if (rows.length > 1) dr.appendChild(tiny('\u2715', 'Remove this date', () => { rows.splice(k, 1); _tlWriteNotes(i, rows); _dsRenderTools(); _dsRenderCenter(); _dsRenderRail(); }, 20));
+                else dr.appendChild(tiny('+', 'Another date under this stage', () => { rows.push({ date: 'TBD', text: '' }); _tlWriteNotes(i, rows); _dsRenderTools(); _dsRenderCenter(); _dsRenderRail(); }, 20));
+                blk.appendChild(dr);
+            });
+            if (rows.length > 1) {
+                const more = tiny('+ Another date', 'Another date under this stage', () => { rows.push({ date: 'TBD', text: '' }); _tlWriteNotes(i, rows); _dsRenderTools(); _dsRenderCenter(); _dsRenderRail(); });
+                more.style.alignSelf = 'flex-start'; blk.appendChild(more);
+            }
+        }
+        t.appendChild(blk);
+    });
+    const addB = document.createElement('button'); addB.type = 'button'; addB.textContent = '+ Add stage'; addB.className = 'action-btn btn-secondary';
+    addB.style.cssText = 'width:100%; height:24px; font-size:var(--fs-65); margin-top:1px;';
+    addB.onclick = () => { const st2 = _timelineStages(); st2.push({ label: 'New stage', milestones: [] }); if (_tlDatesOn()) _tlWriteNotes(st2.length - 1, [{ date: 'TBD', text: '' }]); _tlWriteStages(st2); };
+    t.appendChild(addB);
 }
 // Per-area text config: family (display=Druk, serif=Messina, sans=Helvetica),
 // weight, size. Defaults mirror the reference layout.
@@ -22554,16 +23032,8 @@ const DECK_INCLUDE_PAGES = [
     { key: 'strategy', def: true, label: 'Strategy', match: d => d.kind === 'fixed' && d.fixed === 'strategy' },
     { key: 'frameRec', def: false, label: 'Frames', match: d => d.kind === 'card' && d.type === 'frameRec' },
     { key: 'floorplanKey', def: true, label: 'Floorplan', match: d => d.kind === 'floorplan' },
-    // THE SPEC TAB PREVIEWS A STANDARD DEMO PIECE, NOT ONE OF YOUR PAGES, and that is
-    // the same call the spec-template picker cards already make. On this panel you are
-    // choosing TYPE, so the page has to differ by type and nothing else; a real row
-    // varies by everything at once, and a row with no image code, no mat and no artwork
-    // simply does not show the slots you came here to style. _specTplDemoDesc's set
-    // fills every one of them.
-    //
-    // It also means the tab EXISTS on a deck with nothing on the dashboard yet, which is
-    // exactly when type gets set up.
-    { key: 'spec', def: true, label: 'Spec', demo: () => _specTplDemoDesc(editorialContent.specTemplate || 'frameSpecDetail') },
+    // The spec tab's demo page moved to the workbench (WB_KINDS, 21.02).
+    { key: 'spec', def: true, label: 'Spec' },
     { key: 'slogan', def: true, label: 'Good Art', match: d => d.kind === 'fixed' && d.fixed === 'slogan' },
     { key: 'contacts', def: true, label: 'Thank You', match: d => d.kind === 'card' && d.type === 'contacts' }
 ];
@@ -24410,12 +24880,15 @@ function _dsSelectUnit(k) {
 // THIS SET, in the spec page panel (19.62): one page or a page per piece, and its own
 // elevation breaker. Both differ from the deck only where set; choosing the deck's own
 // value again clears the exception.
-function _dsUnitPagesInto(host, desc) {
+// parts (21.06): which pieces to draw, for the per-piece panel's groups ({ label, pages, breaker,
+// fit, share }). Left out, everything is drawn as one block, as the group page panel always has.
+function _dsUnitPagesInto(host, desc, parts) {
     const k = _specUnitKeyOf(desc);
     if (!k || !host) return;
+    const want = (p) => !parts || !!parts[p];
     const box = document.createElement('div');
     box.className = 'ds-unit-pages';
-    box.style.cssText = 'margin-top:10px; padding-top:8px; border-top:1px dashed var(--border-color);';
+    box.style.cssText = parts ? '' : 'margin-top:10px; padding-top:8px; border-top:1px dashed var(--border-color);';
     const tpl = _deckSpecTpl(desc), isGroupPage = !!(SPEC_TEMPLATES[tpl] && SPEC_TEMPLATES[tpl].group);
     const arrangeRow = (manual, count) => {
         if (!isGroupPage || count < 2) return;
@@ -24423,8 +24896,10 @@ function _dsUnitPagesInto(host, desc) {
     };
     // Long wall: split into sections, or the whole wall smaller (19.65).
     const elevFitRow = () => {
-        const r = document.createElement('div'); r.style.cssText = 'display:flex; align-items:center; gap:6px; margin-top:8px;';
-        const l = document.createElement('span'); l.textContent = 'Long wall'; l.style.cssText = 'font-size:var(--fs-65); color:var(--text-main); flex:0 0 auto;';
+        if (!want('fit')) return;
+        const r = document.createElement('div'); r.className = 'ds-fit-row'; r.setAttribute('data-slot-hi', 'elev'); r.style.cssText = 'display:flex; align-items:center; gap:6px; margin-top:' + (parts ? '6px' : '8px') + ';';
+        const l = document.createElement('span'); l.textContent = parts ? 'Long wall drawing' : 'Long wall';
+        l.title = 'How the Elevation thumbnail on this page shows a wall too long for its box'; l.style.cssText = 'font-size:var(--fs-65); color:var(--text-main); flex:0 0 auto;';
         r.appendChild(l); box.appendChild(r);
         const seg = _dsSegRowInto(r, [['split', 'Split', 'A wall too long for its thumbnail shows the part with this set, at full height, with a break line'], ['whole', 'Whole wall', 'The whole wall, smaller, on the same bottom line']], _specUnitElevFit(k), v => setSpecUnitElevFit(k, v));
         if (seg) { seg.style.flex = '1 1 auto'; seg.style.marginBottom = '0'; seg.id = 'dsUnitElevFit'; }
@@ -24459,12 +24934,15 @@ function _dsUnitPagesInto(host, desc) {
         return;
     }
     const n = _specUnitMembers(k).length;
-    const lab = document.createElement('div');
-    lab.style.cssText = 'display:flex; align-items:center; font-size:var(--fs-70); font-weight:700; color:var(--text-main); margin-bottom:6px;';
-    lab.appendChild(document.createTextNode((n >= 2 ? 'This set: ' : 'This piece: ') + k));
-    lab.appendChild(_dsHelpDot('Overrides the presentation layout for ' + k + ' only. A big salon hang can have its elevation breaker and a page per piece while the rest of the deck stays grouped.'));
-    box.appendChild(lab);
-    if (n >= 2) {
+    // The heading names the piece already; the per-piece panel says This set only for a set.
+    if (want('label') && (!parts || n >= 2)) {
+        const lab = document.createElement('div');
+        lab.style.cssText = 'display:flex; align-items:center; font-size:var(--fs-70); font-weight:700; color:var(--text-main); margin-bottom:6px;';
+        lab.appendChild(document.createTextNode((n >= 2 ? 'This set: ' : 'This piece: ') + k));
+        lab.appendChild(_dsHelpDot('Overrides the presentation layout for ' + k + ' only. A big salon hang can have its elevation breaker and a page per piece while the rest of the deck stays grouped.'));
+        box.appendChild(lab);
+    }
+    if (n >= 2 && want('pages')) {
         _dsSegRowInto(box, [['group', 'One page', 'All ' + n + ' pieces on one Group A/B/C page'], ['perPiece', 'Page per piece', 'A spec page for each piece']], _specUnitPagesOf(k, _specDeckIsGroup()), v => setSpecUnitPages(k, v));
         // Says when this set differs from the deck (20.77), so Per piece lit above a grouped
         // page is not read as a mistake.
@@ -24478,24 +24956,46 @@ function _dsUnitPagesInto(host, desc) {
             box.appendChild(why);
         }
     }
-    const row = document.createElement('label');
-    row.style.cssText = 'display:flex; align-items:center; gap:6px; margin-top:6px; font-size:var(--fs-65); color:var(--text-main); cursor:pointer;';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'dsUnitBreaker';
-    cb.checked = _specUnitBreakerOn(k, _elevBreakers());
-    cb.onchange = () => setSpecUnitBreaker(k, cb.checked);
-    row.appendChild(cb); row.appendChild(document.createTextNode('Elevation breaker before ' + (n >= 2 ? 'this set' : 'this piece')));
-    box.appendChild(row);
+    // ONE BREAKER CONTROL (21.05). "seems to be two Elevation breaker pages check boxes and I think
+    // they do the same thing" (Jordan). They did not quite: one was this set, the other the whole
+    // deck, side by side with near-identical words. One row now says both: Off, This piece / set,
+    // Every set. _dsBreakerToggleInto sees this row and draws only its sub-options under it.
+    // 21.06: AN ON/OFF SWITCH, like Show on the Elevation guides ("the breaker page options is not
+    // totally clear, maybe putting on/off pill switch"). Off shows nothing else. On says where:
+    // This piece or Every set, and the two breaker options sit under it, not greyed out above it.
+    if (want('breaker')) {
+        const deckBr = _elevBreakers(), unitBr = _specUnitBreakerOn(k, deckBr);
+        const row = document.createElement('div'); row.id = 'dsUnitBreakerRow';
+        row.setAttribute('data-on', unitBr ? '1' : '0');
+        row.style.cssText = 'margin-top:' + (parts ? '2px' : '8px') + ';';
+        const rl = document.createElement('div'); rl.className = 'ds-switch-row';
+        const rt = document.createElement('span'); rt.className = 'ds-switch-row-tx';
+        rt.appendChild(document.createTextNode('Elevation breaker page'));
+        rt.appendChild(_dsHelpDot('Adds a page in front of ' + k + ': the whole wall, titled with the set code (e.g. ART-2.1ABCD). '
+            + 'Layout guides (wall dimensions, hang height, spacing) come straight from the Elevations tab.'));
+        rl.appendChild(rt);
+        const sw = _dsSwitch(unitBr, unitBr ? 'On' : 'Off', 'An elevation page in front of ' + k, () => _setUnitBreakerScope(k, unitBr ? 'off' : (deckBr ? 'all' : 'this')));
+        sw.id = 'dsUnitBreaker';
+        rl.appendChild(sw);
+        row.appendChild(rl);
+        if (unitBr) {
+            const seg = _dsSegRowInto(row, [['this', n >= 2 ? 'This set only' : 'This piece only', 'A breaker before ' + k + ' only'], ['all', 'Every set', 'A breaker before every set in the deck']], deckBr ? 'all' : 'this', v => _setUnitBreakerScope(k, v));
+            if (seg) { seg.id = 'dsUnitBreakerScope'; seg.style.marginTop = '4px'; }
+            _dsBreakerSubOptsInto(row, true);
+        }
+        box.appendChild(row);
+    }
     elevFitRow();
-    if (n >= 2 && _specUnitPagesOf(k, _specDeckIsGroup()) === 'group') { const sp = document.createElement('div'); sp.style.height = '6px'; box.appendChild(sp); arrangeRow(false, n); }
+    if (want('pages') && n >= 2 && _specUnitPagesOf(k, _specDeckIsGroup()) === 'group') { const sp = document.createElement('div'); sp.style.height = '6px'; box.appendChild(sp); arrangeRow(false, n); }
     // Over how many pages (19.64): a big set can be split; past 12 it always is.
-    if (n >= 4 && isGroupPage && _specUnitPagesOf(k, _specDeckIsGroup()) === 'group') {
+    if (want('pages') && n >= 4 && isGroupPage && _specUnitPagesOf(k, _specDeckIsGroup()) === 'group') {
         const auto = Math.max(1, Math.ceil(n / SPEC_SET_PAGE_MAX)), most = Math.max(auto, Math.min(3, Math.floor(n / 2)));
         const opts = [];
         for (let p = auto; p <= most; p++) opts.push([p, p === 1 ? '1 page' : p + ' pages', p === 1 ? 'All ' + n + ' pieces on one page' : 'About ' + Math.ceil(n / p) + ' pieces a page']);
         if (opts.length > 1) { const sp2 = document.createElement('div'); sp2.style.height = '6px'; box.appendChild(sp2); _dsSegRowInto(box, opts, _specUnitParts(k, n), v => setSpecUnitSplit(k, v, n)); }
     }
     // SHARE A PAGE (19.63): put another code on this page; codes on the same wall first.
-    const others = _specSetKeysForCombine(k);
+    const others = want('share') ? _specSetKeysForCombine(k) : [];
     if (others.length) {
         const sr = document.createElement('div'); sr.style.cssText = 'display:flex; gap:6px; margin-top:8px;';
         const sel = document.createElement('select'); sel.id = 'dsUnitCombineSel';
@@ -24507,10 +25007,81 @@ function _dsUnitPagesInto(host, desc) {
         add.onclick = () => { if (sel.value) _combineUnitWith(k, sel.value); };
         sr.appendChild(sel); sr.appendChild(add); box.appendChild(sr);
     }
+    if (parts && !box.childNodes.length) return;
     host.appendChild(box);
+}
+// POINT AT A SETTING, SEE ITS PART OF THE PAGE (21.06). A control carrying data-slot-hi outlines
+// the matching part on the centre page, from where the renderer recorded drawing it
+// (_specSlotRects), so "does this change the page, and where" is answered before clicking.
+let _dsSlotHiNow = null;
+function _dsSlotHiSet(k) {
+    if (k === _dsSlotHiNow) return;
+    _dsSlotHiNow = k;
+    const c = document.getElementById('dsCenter'); if (!c) return;
+    c.querySelectorAll('.ds-slot-hi').forEach(n => n.remove());
+    if (!k) return;
+    const page = c.querySelector(':scope > [data-ds-key]'); if (!page) return;
+    const rects = _dsPageRects(page, null, 'slot').filter(q => q.k === k);
+    const names = { frame: 'Frame corner and profile', plan: 'Floorplan', elev: 'Elevation', spec: 'Spec lines', art: 'The piece' };
+    rects.forEach((q, i) => {
+        const d = document.createElement('div'); d.className = 'ds-slot-hi _dsChrome';
+        d.style.cssText = 'left:' + (q.x / 936 * 100) + '%; top:' + (q.y / 540 * 100) + '%; width:' + (q.w / 936 * 100) + '%; height:' + (q.h / 540 * 100) + '%;';
+        if (i === 0) { const tg = document.createElement('span'); tg.className = 'ds-slot-hi-tag'; tg.textContent = names[k] || k; d.appendChild(tg); }
+        page.appendChild(d);
+    });
+}
+try {
+    document.addEventListener('mouseover', (e) => {
+        const r = e.target && e.target.closest ? e.target.closest('#dsToolsPageBody [data-slot-hi]') : null;
+        _dsSlotHiSet(r ? r.getAttribute('data-slot-hi') : null);
+    });
+} catch (e) {}
+// The on/off pill the Elevation guides use (.lg-switch), as a panel control.
+function _dsSwitch(on, label, title, onClick) {
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'lg-switch' + (on ? ' on' : ''); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', on ? 'true' : 'false');
+    b.title = title || '';
+    const l = document.createElement('span'); l.className = 'lg-switch-lbl'; l.textContent = label || ''; b.appendChild(l);
+    const tr = document.createElement('span'); tr.className = 'lg-switch-track';
+    const kn = document.createElement('span'); kn.className = 'lg-switch-knob'; tr.appendChild(kn); b.appendChild(tr);
+    b.onclick = (e) => { e.preventDefault(); onClick && onClick(); };
+    return b;
+}
+// A labelled group in the page panel (21.06): ON THIS PAGE, PAGES, WHOLE DECK. The caption says
+// what the controls in it reach, so a designer knows before clicking whether the page changes.
+function _dsPanelGroup(host, title, note) {
+    const g = document.createElement('div'); g.className = 'ds-pgroup';
+    const h = document.createElement('div'); h.className = 'ds-pgroup-h';
+    h.appendChild(document.createTextNode(title));
+    if (note) { const n = document.createElement('span'); n.className = 'ds-pgroup-note'; n.textContent = note; h.appendChild(n); }
+    g.appendChild(h);
+    host.appendChild(g);
+    return g;
 }
 function setSpecUnitPages(k, v) { if (!k || (v !== 'group' && v !== 'perPiece')) return; _specUnitWrite('unitPages', k, v, _specDeckIsGroup() ? 'group' : 'perPiece'); }
 function setSpecUnitBreaker(k, on) { if (!k) return; _specUnitWrite('unitBreakers', k, !!on, _elevBreakers()); }
+// The one breaker row: 'off' and 'this' are about this set, 'all' is the deck. 'this' while every
+// set has one means ONLY this one, so the deck switch goes off (undoable, and it says so).
+function _setUnitBreakerScope(k, v) {
+    if (!k) return;
+    const deckOn = _elevBreakers();
+    if (v === 'all') {
+        editorialContent.elevBreakers = true;
+        try { _dsClearBuiltAll(); } catch (e) {}
+        _specUnitWrite('unitBreakers', k, true, true);
+        return;
+    }
+    if (v === 'this') {
+        if (deckOn) {
+            editorialContent.elevBreakers = false;
+            try { _dsClearBuiltAll(); } catch (e) {}
+            _toast('Breaker before ' + k + ' only', 'The other sets lost theirs. Every set, or Ctrl+Z, puts them back.');
+        }
+        _specUnitWrite('unitBreakers', k, true, false);
+        return;
+    }
+    setSpecUnitBreaker(k, false);
+}
 // A BIG SET OVER SEVERAL PAGES (19.64): "some frame set presets have 11 frames ... maybe have
 // the opportunity to split it into two pages, or three pages depending if it goes past 12".
 // A group page holds SPEC_SET_PAGE_MAX pieces (it dropped the 13th on silently), so a bigger
@@ -24900,8 +25471,10 @@ function _dsPrintOutputInto(parent, desc) {
 // controls follow. A per-page control that defaults to per-page is how twenty spec
 // pages end up with twenty different layouts.
 let _dsSlotScope = 'deck';
+// Which recorded part of the page a Show on page tick outlines while pointed at (21.06).
+const SPEC_SLOT_HI = { frame: 'frame', profile: 'frame', plan: 'plan', elevation: 'elev' };
 const SPEC_SLOT_LABELS = {
-    thumbsLeft: ['Thumbnails in left column', 'Moves the floorplan, elevation, corner and profile under the specs, so the grouping anchors to the bottom-right corner and scales up to use the space'],
+    thumbsLeft: ['Thumbnails at left', 'Moves the floorplan, elevation, corner and profile under the specs, so the grouping anchors to the bottom-right corner and scales up to use the space'],
     frame: ['Frame corner', 'The corner sample photograph, top of the strip'],
     profile: ['Moulding profile', 'The cross-section drawing beside the corner sample'],
     plan: ['Floorplan', 'The plan crop showing where this piece hangs'],
@@ -24923,6 +25496,7 @@ function _dsSpecSlotsInto(host, desc, ovKey, group) {
     lab.textContent = 'SHOW ON PAGE';
     lab.title = 'Untick a part and the rest pack to the left. Tick one you have not built yet and it holds its space.';
     lab.style.cssText = 'font-size:var(--fs-55); font-weight:700; letter-spacing:0.4px; color:var(--text-muted); margin-bottom:5px; cursor:help;';
+    if (host.classList && host.classList.contains('ds-pgroup')) { lab.style.display = 'none'; wrap.style.marginBottom = '4px'; }
     wrap.appendChild(lab);
     const cur = rd(ovKey);
     const ov = rdOv(ovKey) || {};
@@ -24956,9 +25530,13 @@ function _dsSpecSlotsInto(host, desc, ovKey, group) {
         }
         wrap.appendChild(row);
     }
+    const grid = document.createElement('div'); grid.className = 'ds-slot-grid';
+    wrap.appendChild(grid);
     ((group && !sheet) ? SPEC_SLOT_KEYS.concat(SPEC_GROUP_LAYOUT_KEYS) : SPEC_SLOT_KEYS).forEach(k => {
         const row = document.createElement('label');
         row.style.cssText = 'display:flex; align-items:center; gap:7px; font-size:var(--fs-65); color:var(--text-main); cursor:pointer; margin-bottom:3px;';
+        const hiKey = SPEC_SLOT_HI[k];
+        if (hiKey) row.setAttribute('data-slot-hi', hiKey);
         const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!cur[k];
         cb.dataset.slot = k;
         cb.onchange = () => {
@@ -25003,19 +25581,28 @@ function _dsSpecSlotsInto(host, desc, ovKey, group) {
             pin.style.cssText = 'font-size:var(--fs-50); color:var(--warn);';
             row.appendChild(pin);
         }
-        wrap.appendChild(row);
+        grid.appendChild(row);
     });
     const sl = document.createElement('div');
     sl.textContent = 'APPLIES TO';
     sl.style.cssText = 'font-size:var(--fs-55); font-weight:700; letter-spacing:0.4px; color:var(--text-muted); margin:8px 0 3px;';
-    wrap.appendChild(sl);
-    _dsSegRowInto(wrap, sheet ? [
+    // ON ONE LINE WITH ITS BUTTONS (21.22) where the two short names fit beside it; an
+    // options sheet's longer names keep the line above them.
+    let scHost = wrap;
+    if (!sheet) {
+        scHost = document.createElement('div'); scHost.className = 'ds-scope-inline';
+        scHost.style.cssText = 'display:flex; align-items:center; gap:8px; margin-top:8px;';
+        sl.style.margin = '0'; sl.style.flex = '0 0 auto';
+        scHost.appendChild(sl); wrap.appendChild(scHost);
+    } else wrap.appendChild(sl);
+    const _scSeg = _dsSegRowInto(scHost, sheet ? [
         ['deck', 'All option sheets', 'Every placement\'s options sheet in the deck follows it'],
         ['page', 'Just this placement', 'An exception for this placement only (all its pages); every other options sheet keeps the deck setting']
     ] : [
         ['deck', 'All specs', 'Set the house layout: every per-piece spec page follows it'],
         ['page', 'Just this page', 'An exception on this page only; every other page keeps the deck layout']
     ], _dsSlotScope, (v) => { _dsSlotScope = v; _dsRenderTools(); });
+    if (_scSeg && !sheet) { _scSeg.style.marginBottom = '0'; _scSeg.style.flex = '1 1 auto'; }
     if (Object.keys(ov).length) {
         const rst = document.createElement('button');
         rst.textContent = 'Follow the deck again';
@@ -25042,7 +25629,9 @@ function _dsSpecSlotsInto(host, desc, ovKey, group) {
 function _dsDualUnitInto(parent) {
     const du = _specDualUnit();
     const wrap = document.createElement('div');
-    wrap.style.cssText = 'margin-top:8px; padding-top:9px; border-top:1px dashed var(--border-color); display:flex; align-items:center; gap:8px; font-size:var(--fs-65); color:var(--text-main);';
+    const inGroup = !!(parent && parent.classList && parent.classList.contains('ds-pgroup'));
+    wrap.style.cssText = (inGroup ? 'margin-top:4px;' : 'margin-top:8px; padding-top:9px; border-top:1px dashed var(--border-color);') + ' display:flex; align-items:center; gap:8px; font-size:var(--fs-65); color:var(--text-main);';
+    wrap.setAttribute('data-slot-hi', 'spec');
     const t = document.createElement('span'); t.id = 'dsUnitsLine';
     t.innerHTML = '<b>Units</b> &nbsp;inches' + (du ? ' + ' + du : ' only');
     const ch = document.createElement('button'); ch.type = 'button'; ch.id = 'dsUnitsChange';
@@ -25054,6 +25643,10 @@ function _dsDualUnitInto(parent) {
     parent.appendChild(wrap);
 }
 function _dsBreakerToggleInto(head, groupMode) {
+    // The page's own breaker row (21.05) already says Off / This piece / Every set: draw only the
+    // sub-options, straight under it, lit while any breaker is on.
+    const unitRow = head && head.querySelector && head.querySelector('#dsUnitBreakerRow');
+    if (unitRow) return;   // the row draws its own options, and only while it is on (21.06)
     const brWrap = document.createElement('label');
     brWrap.style.cssText = 'display:flex; align-items:flex-start; gap:6px; font-size:var(--fs-60); color:var(--text-main); cursor:pointer; margin-top:5px; padding-top:5px; border-top:1px dashed var(--border-color);';
     const brCb = document.createElement('input'); brCb.type = 'checkbox'; brCb.checked = _elevBreakers(); brCb.style.cssText = 'margin-top:2px; flex:0 0 auto;';
@@ -25099,6 +25692,22 @@ function _dsBreakerToggleInto(head, groupMode) {
     // guides come from, which is a thing you ask once, so it rides the parent ?.
     try { brTxt.appendChild(_dsHelpDot('Layout guides (wall dimensions, hang height, spacing) come straight from the '
         + 'Elevations tab: whatever is on there shows here.')); } catch (e) {}
+}
+// Elevation only, and Skip breakers for wallcovering / window film, under the one breaker row.
+function _dsBreakerSubOptsInto(host, on) {
+    const mk = (id, checked, label, help, write) => {
+        const w = document.createElement('label');
+        w.style.cssText = 'display:flex; align-items:center; gap:6px; font-size:var(--fs-60); color:var(--text-main); cursor:pointer; margin:4px 0 0 2px;' + (on ? '' : 'opacity:0.45; pointer-events:none;');
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = id; cb.checked = checked; cb.disabled = !on; cb.style.cssText = 'flex:0 0 auto;';
+        cb.onchange = () => { write(cb.checked); if (typeof pushHistory === 'function') pushHistory(); if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsClearBuiltAll(); _dsRefresh(); };
+        const tx = document.createElement('div'); tx.style.cssText = 'display:flex; align-items:center;'; tx.textContent = label;
+        tx.appendChild(_dsHelpDot(help));
+        w.appendChild(cb); w.appendChild(tx);
+        host.appendChild(w);
+    };
+    mk('dsBreakerNoPlan', _breakerNoPlan(), 'Elevation only', 'Hide the plan view on a breaker page and let the elevation fill it.', v => { editorialContent.breakerNoPlan = v; });
+    mk('dsBreakerSkipFlat', _breakerSkipFlat(), 'Skip on wallcovering / film', 'No breaker in front of a wallcovering or window film set (21.22: the long label wrapped to two lines). Their own sheet already carries the wall dimensions, character and baseboard, so a '
+        + 'breaker in front of it prints the same drawing twice. Framed-art walls keep theirs.', v => { editorialContent.breakerSkipFlat = v; });
 }
 // (There is deliberately no per-breaker guide toggle: a breaker always mirrors
 // whatever guides the Elevations tab has on. See _captureElevWithGuides.)
@@ -25193,6 +25802,83 @@ function _dsApplyPresentationType(type) {
     _dsRenderPresetBar();
     _dsRefresh();
 }
+// ── THE WHOLE DECK'S SPEC LAYOUT LIVES ON THE PROJECT TAB (21.01) ───────────────
+// Per piece / Group A/B/C / Install guide changes every spec page, and it sat at the top of
+// EVERY page's panel, above the controls for that page. It is a deck setting, so it is
+// with Presentation type on the Project tab; a page's panel says which one in one line,
+// with a way there.
+const _tplModeOf = (k) => (k === 'installGuide') ? 'install' : ((SPEC_TEMPLATES[k] && SPEC_TEMPLATES[k].group) ? 'group' : 'perPiece');
+const _tplKnown = (k) => !!SPEC_TEMPLATES[k];
+function _dsSwitchDeckMode(tpl) {
+    // Install guide emits one page per WALL and NO per-piece spec pages at
+    // all. With nothing placed on a wall that means clicking it deletes
+    // every spec page in the deck: the rail shrinks, the index you were on
+    // now points at Good Art Good People, and no page is left that says
+    // why. Say so instead of switching.
+    if (_tplModeOf(tpl) === 'install' && !_elevHasPlacedFrames()) {
+        showInfoModal('No wall elevations yet',
+            'Install guide builds one page per wall elevation, so it needs artwork placed on a wall first: there is nothing for it to draw yet.\n\n'
+            + 'Open the Elevations tab, drop the pieces onto a wall, then come back and pick Install guide.\n\n'
+            + 'To put a full-page elevation in front of each group’s spec pages without switching modes, tick "Add elevation breaker page" instead.');
+        return;
+    }
+    // The page the user is LOOKING at, captured before the list changes.
+    const keep = _dsPages[_dsIndex];
+    const keepKey = keep ? _deckPageKey(keep) : null;
+    const keepKind = keep ? keep.kind : null;
+    const mem = editorialContent.specTplMemory = editorialContent.specTplMemory || {};
+    const curTpl = editorialContent.specTemplate || 'frameSpecDetail';
+    if (_tplKnown(curTpl)) mem[_tplModeOf(curTpl)] = curTpl;
+    const targetMode = _tplModeOf(tpl);
+    const restored = mem[targetMode];
+    // SWITCHING BACK IS INSTANT (19.56). This used to wipe every thumbnail AND the frame
+    // mockups (_dsClearBuiltAll), so returning to a layout seen a moment ago rebuilt
+    // the whole deck: 23 s for 52 per-piece pages, 16 s for the group pages, on the
+    // Ford deck. A layout changes no frame, and thumbnails are keyed by layout and
+    // ticks, so this layout's previews are PARKED and the target's brought back.
+    // Parked previews are kept only while nothing was edited between switches.
+    const _wasBuilt = !!(keep && keep.kind === 'spec' && keepKey && _dsBuilt[keepKey]);
+    _dsParkThumbs();
+    editorialContent.specTemplate = (restored && _tplKnown(restored) && _tplModeOf(restored) === targetMode) ? restored : tpl;
+    if (typeof pushHistory === 'function') pushHistory(); if (typeof scheduleAutosave === 'function') scheduleAutosave();
+    _dsBuilt = {};        // the centre's full renders are keyed by page, not layout
+    _dsUnparkThumbs();
+    _dsRefresh();
+    _dsRestoreSel(keepKey, keepKind);
+    _dsParkedGen = _dsEditGen;
+    if (_wasBuilt) { try { _dsQueuePreview(); } catch (e) {} }
+}
+function _dsDeckModeNow() {
+    const g = editorialContent.specTemplate || 'frameSpecDetail';
+    return (g === 'installGuide') ? 'install' : ((SPEC_TEMPLATES[g] && SPEC_TEMPLATES[g].group) ? 'group' : 'perPiece');
+}
+const DS_DECK_MODES = [['perPiece', 'Per piece', 'frameSpecDetail'], ['group', 'Group A/B/C', 'setLegend'], ['install', 'Install guide', 'installGuide']];
+function _dsDeckModeInto(host) {
+    if (!host) return;
+    const now = _dsDeckModeNow();
+    // Stacked, like Presentation type above it: three across cut Install guide short.
+    const row = document.createElement('div'); row.id = 'dsDeckModeRow'; row.style.cssText = 'display:flex; flex-direction:column; gap:6px;';
+    // frameSpecDetail, NOT 'classic' for Per piece; setLegend is the one group arrangement.
+    DS_DECK_MODES.forEach(([k, label, tpl]) => {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+        b.className = _tplTabClass(now === k); b.style.cssText = 'width:100%; text-align:left;';
+        if (now !== k) b.onclick = () => { _dsSwitchDeckMode(tpl); try { _dsRenderPresetBar(); } catch (e) {} };
+        row.appendChild(b);
+    });
+    host.appendChild(row);
+}
+// The page panel's one line: which layout the deck is in, and the way to change it.
+function _dsDeckModeLine(head) {
+    const line = document.createElement('div'); line.className = 'ds-deck-mode-line';
+    const lab = (DS_DECK_MODES.find(m => m[0] === _dsDeckModeNow()) || DS_DECK_MODES[0])[1];
+    line.appendChild(document.createTextNode('Whole deck: '));
+    const b = document.createElement('b'); b.textContent = lab; line.appendChild(b);
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'ig-ov-link'; go.id = 'dsDeckModeGo';
+    go.textContent = 'Change'; go.title = 'Per piece, Group A/B/C or Install guide is set for the whole deck on the Project tab';
+    go.onclick = () => { _dsTab('project'); setTimeout(() => { const r = document.getElementById('dsDeckModeRow'); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('ds-flash'); setTimeout(() => r.classList.remove('ds-flash'), 1200); } }, 60); };
+    line.appendChild(go);
+    head.appendChild(line);
+}
 function _dsRenderPresetBar() {
     const bar = document.getElementById('dsPresetBar'); if (!bar) return;
     const cur = editorialContent.presentationType || '';
@@ -25214,6 +25900,14 @@ function _dsRenderPresetBar() {
     note.style.cssText = 'font-size:var(--fs-60); color:var(--text-muted); margin:6px 0 0; line-height:1.4;';
     note.textContent = cur && PRES_PRESETS[cur] ? PRES_PRESETS[cur].note : 'Pick a type to preset the sections & spec layout. You can still fine-tune everything below.';
     bar.appendChild(note);
+    // 21.01: the whole deck's spec layout, moved here from every page's panel.
+    const mWrap = document.createElement('div'); mWrap.style.cssText = 'margin-top:12px; padding-top:10px; border-top:1px solid var(--border-color);';
+    const mLbl = document.createElement('div'); mLbl.textContent = 'SPEC PAGES';
+    mLbl.title = 'How every spec page is laid out: one per piece, a set (A, B, C) per page, or one page per wall';
+    mLbl.style.cssText = 'font-size:var(--fs-60); font-weight:700; letter-spacing:0.4px; color:var(--text-muted); margin-bottom:6px;';
+    mWrap.appendChild(mLbl);
+    _dsDeckModeInto(mWrap);
+    bar.appendChild(mWrap);
 
     // Preview quality — controls how sharp the live center + rail previews are.
     const qWrap = document.createElement('div'); qWrap.style.cssText = 'margin-top:12px; padding-top:10px; border-top:1px solid var(--border-color);';
@@ -25233,6 +25927,7 @@ function _dsRenderPresetBar() {
     qWrap.appendChild(qRow);
     // The note is on the heading's tooltip; see qLbl above.
     bar.appendChild(qWrap);
+    try { _wbNumberSettings(); } catch (e) {}
 }
 // ── Deck Studio open-state ────────────────────────────────────────────────
 // Deck Studio is a real view in .app-content now, alongside the dashboard and
@@ -25266,21 +25961,15 @@ function openDeckStudio(tab) {
         // the font names down to nothing.
         const colA = document.createElement('div'); colA.id = 'dsProjPreset'; colA.style.cssText = 'flex:0 0 240px; min-width:0;';
         const colB = document.createElement('div'); colB.id = 'dsProjLeft'; colB.style.cssText = 'flex:0 0 400px; min-width:0;';
-        const colC = document.createElement('div'); colC.id = 'dsProjRight'; colC.style.cssText = 'flex:1 1 0; min-width:0; position:sticky; top:0;';
+        const colC = document.createElement('div'); colC.id = 'dsProjRight'; colC.style.cssText = 'flex:1 1 0; min-width:0; position:sticky; top:18px;';  // 18 = the tab's padding; the height is _wbFit's
         panel.style.width = '100%'; panel.style.maxWidth = 'none'; panel.style.maxHeight = 'none';
         panel.style.boxShadow = 'none'; panel.style.border = 'none'; panel.style.padding = '0';
         colB.appendChild(panel);
-        const cap = document.createElement('div'); cap.textContent = 'Page preview'; cap.style.cssText = 'font-size:var(--fs-60); text-transform:uppercase; letter-spacing:0.7px; color:var(--text-muted); margin-bottom:8px;';
-        // One tab per INCLUDED section, built by _dsRenderPreviewTabs. .wrap because
-        // ten tabs will not sit on one line in this column, and .frame-tabs is a
-        // single-row segmented control everywhere else.
-        const tabs = document.createElement('div'); tabs.id = 'dsProjPrevTabs'; tabs.className = 'frame-tabs wrap'; tabs.style.cssText = 'margin-bottom:8px;';
-        const holder = document.createElement('div'); holder.id = 'dsProjCoverPrev';
-        holder.style.cssText = 'width:100%; aspect-ratio:936/540; background:#fff; border:1px solid var(--border-color); border-radius:var(--r-6); overflow:hidden; position:relative;';
-        const sub = document.createElement('div'); sub.id = 'dsProjPrevCap'; sub.style.cssText = 'font-size:var(--fs-60); color:var(--text-muted); margin-top:8px; line-height:1.4;';
-        sub.textContent = 'Live preview: the real page, as the deck will build it.';
-        const rb = document.createElement('button'); rb.textContent = 'Refresh preview'; rb.className = 'action-btn btn-secondary'; rb.style.cssText = 'width:auto; height:26px; padding:0 12px; font-size:var(--fs-60); margin-top:8px;'; rb.onclick = () => _dsRenderCoverPreview();
-        colC.appendChild(cap); colC.appendChild(tabs); colC.appendChild(holder); colC.appendChild(sub); colC.appendChild(rb);
+        // 21.02: THE WORKBENCH. This column showed the included pages one at a time, a smaller copy of the
+        // Pages tab ("the preview is just showing what is on the pages ... I imagined it more like a work
+        // bench area", Jordan). It now shows the deck's style and the pages FRAME builds by itself, each
+        // tagged with the numbered setting that shapes it (_wbBuildInto).
+        _wbBuildInto(colC);
         cols.appendChild(colA); cols.appendChild(colB); cols.appendChild(colC);
         proj.appendChild(cols);
     }
@@ -25298,7 +25987,14 @@ function openDeckStudio(tab) {
         const fb = document.createElement('div');
         fb.id = 'dsProjFooter';
         fb.style.cssText = 'margin-top:10px; padding:10px 12px; border:1px solid var(--border-color); border-radius:var(--r-8); background:var(--bg-input);';
-        if (colA) { colA.appendChild(bar); colA.appendChild(tb); colA.appendChild(fb); } else { proj.insertBefore(bar, proj.firstChild); proj.insertBefore(tb, bar.nextSibling); proj.insertBefore(fb, tb.nextSibling); }
+        // 21.12: FOOTER & BRANDING SITS UNDER THE WORKBENCH ("put the footer studio logo, client
+        // logo, and copyright line under the page so then everything fits on the page without
+        // having to scroll down", Jordan). Its three parts sit side by side there. On touch the
+        // bench is hidden (html.touch #dsProjRight), so it stays in the settings column.
+        const bench = document.getElementById('dsProjRight');
+        const underBench = !!(bench && bench.classList.contains('wb-col') && !document.documentElement.classList.contains('touch'));
+        if (underBench) { fb.classList.add('wb-foot'); if (colA) { colA.appendChild(bar); colA.appendChild(tb); } else { proj.insertBefore(bar, proj.firstChild); proj.insertBefore(tb, bar.nextSibling); } bench.appendChild(fb); }
+        else if (colA) { colA.appendChild(bar); colA.appendChild(tb); colA.appendChild(fb); } else { proj.insertBefore(bar, proj.firstChild); proj.insertBefore(tb, bar.nextSibling); proj.insertBefore(fb, tb.nextSibling); }
     }
     _dsRenderPresetBar();
     try { _dsTypeDefaultsInto(document.getElementById('dsProjType')); } catch (e) {}
@@ -25337,45 +26033,735 @@ function _dsOpenGenerate() {
     const m = document.getElementById('dsGenerateModal'); if (!m) { applySpecPdfModal(); return; }
     m.style.display = 'flex';
 }
-// ── Project tab preview ───────────────────────────────────────────────────
-// The right column used to show the cover and nothing else. It previews any
-// INCLUDED section now, one tab each, because the include list decides what the
-// deck contains and this is where you are already looking when you decide it.
-//
-// Which tab you are on is MODULE state, never project data: it is where you are
-// looking, the same reasoning as _fpPanelTab and _ctxPaletteCat.
-let _dsPreviewTab = 'cover';
+// ── The Project tab workbench (21.02) ─────────────────────────────────────
+// "The preview is just showing what is on the pages in the deck studio. Maybe it can be more
+// educational, or informative how to use all the different settings for the automated pages.
+// I imagined it a place you would set up the style you want your presentation to look ...
+// more like a work bench area" (Jordan). Three parts:
+//   Style at a glance: every type slot in its own face, size and colour (_wbStyleInto).
+//   How the pages connect (21.03): Items, Walls and Floorplan pins, and what each feeds.
+//   Automated pages: one tab per page FRAME builds by itself (WB_KINDS), drawn large, with
+//   numbered tags on the page. A number is a setting (WB_SETTINGS); the same number sits on
+//   that setting on the left (_wbNumberSettings), and "What shapes this page" lists them.
+// Every tab draws the SAMPLE PROJECT below (21.03), never the deck's own page.
+// Hand-made pages (cover, narrative, thank you ...) are not here: the Pages tab shows them.
+// Which tab is open is MODULE state, never project data (same as _fpPanelTab).
+let _dsPreviewTab = 'spec';
 let _dsPreviewToken = 0;
-// The included sections that actually produced a page, in deck order.
-function _dsPreviewSections() {
-    let pages = [];
-    try { pages = _deckPageList() || []; } catch (e) { return []; }
-    const inc = _dsInclude();
-    const out = [];
-    DECK_INCLUDE_PAGES.forEach(p => {
-        // A section with a `demo` builds its own standard page, so its tab is present
-        // whenever the checkbox is ticked rather than waiting for your deck to contain
-        // one. Everything else still resolves against the LIVE page list, which is what
-        // keeps those tabs honest.
-        if (p.demo) {
-            if (!inc[p.key]) return;
-            let dd = null;
-            try { dd = p.demo(); } catch (e) {}
-            if (dd) out.push({ key: p.key, label: p.label || p.key, desc: dd, demo: true });
-            return;
-        }
-        if (!p.match) return;
-        let d = null;
-        for (let i = 0; i < pages.length; i++) {
-            try { if (p.match(pages[i])) { d = pages[i]; break; } } catch (e) {}
-        }
-        if (d) out.push({ key: p.key, label: p.label || p.key, desc: d });
+// ── THE WORKBENCH SAMPLE PROJECT (21.03) ──────────────────────────────────────────────
+// "It should look more finished, for the workbench use real frames and a fake plan view, just
+// so it is super clear what goes where ... right now it looks too blocky, not totally clear how
+// it translates to the real thing" (Jordan). Every tab draws ONE sample project, so a page reads
+// as the real thing on an empty deck: a five-piece salon wall (ART.001 A to E, the template
+// cards' own hang) in real library mouldings, with painted sample art, hung in the LOBBY of a
+// drawn sample plan that carries its pin and wall line. Spec and group pages go through the real
+// drawers in sample mode (`ctx.sample`); the floorplan and frames pages hand the sample to their
+// real drawers; breaker and install pages are composed from the real title, footer, wall
+// renderer and plan marks. Nothing here reads or writes the project: the sample brings its own
+// wall and plan, so a deck with no walls or plans still sees every part of every page.
+const WB_SAMPLE_FRAMES = [
+    { code: 'MICH-132-29', vendor: 'Michelangelo', finish: 'Black', fW: 0.75, fHeight: 1, rabbetDepth: 0.8125, fColor: '#1c1a19', dir: 'library/michaelangelo/avant-garde/', file: 'MICH-132-29_0.75_d1_r0.8125.jpg', prof: 'gif' },
+    { code: 'MICH-132-21', vendor: 'Michelangelo', finish: 'Walnut', fW: 0.75, fHeight: 1, rabbetDepth: 0.8125, fColor: '#4a3226', dir: 'library/michaelangelo/avant-garde/', file: 'MICH-132-21_0.75_d1_r0.8125.jpg', prof: 'gif' },
+    { code: 'MICH-764-20', vendor: 'Michelangelo', finish: 'Gold Leaf', fW: 0.75, fHeight: 1, rabbetDepth: 0.75, fColor: '#b8963e', dir: 'library/michaelangelo/Ornate/', file: 'MICH-764-20_0.75_d1_r0.75.jpg', prof: 'gif' },
+    { code: 'MICH-145-12', vendor: 'Michelangelo', finish: 'Natural', fW: 1.25, fHeight: 0.5625, rabbetDepth: 0.3125, fColor: '#d8c39c', dir: 'library/michaelangelo/avant-garde/', file: 'MICH-145-12_1.25_d0.5625_r0.3125.jpg', prof: 'gif' },
+    { code: 'FA-BW26-409', vendor: 'Framerica', finish: 'Gallery White', fW: 1.25, fHeight: 0.75, rabbetDepth: 0.5, fColor: '#f2f1ec', dir: 'library/framerica/gallery-white/', file: 'FA-BW26-409_1.25_d0.75_r0.5.jpg', prof: 'png' },
+    { code: 'MICH-301-22', vendor: 'Michelangelo', finish: 'White', fW: 1.5, fHeight: 1.875, rabbetDepth: 1.625, fColor: '#f4f4f2', dir: 'library/michaelangelo/floaters/', file: 'MICH-301-22_1.5_d1.875_r1.625_f0.5.jpg', prof: 'gif', product: 'Framed Canvas (Floater)' }
+];
+// How many sample pieces use each moulding, for the frames page ("Used on 3 pieces").
+const WB_SAMPLE_FRAME_USE = [3, 1, 1, 2, 2, 1];
+function _wbFramePath(fr, what) {
+    if (what === 'corner') return fr.dir + 'corners/' + fr.code + '.jpg';
+    if (what === 'profile') return fr.dir + 'profiles/' + fr.code + '.' + fr.prof;
+    return fr.dir + fr.file;
+}
+// One painting per salon piece (SPEC_TPL_DEMO_SALON order), named the way image codes are.
+const WB_SAMPLE_ART = [
+    { code: 'DUSK_HILLS_01', paint: 'hills' },
+    { code: 'FIELD_STUDY_04', paint: 'field' },
+    { code: 'ARC_SERIES_02', paint: 'arcs' },
+    { code: 'FERN_PRESS_07', paint: 'fern' },
+    { code: 'TIDE_LINE_03', paint: 'tide' }
+];
+// The salon sits centred on a 12' x 9' wall with its centreline at 60" AFF (inches, y up).
+const WB_SAMPLE_WALL = { w: 144, h: 108, dx: 34, dy: 3, name: 'LOBBY', gap: 3 };
+function _wbPaint(kind, x, W, H) {
+    const lin = (y0, y1, cols) => { const g = x.createLinearGradient(0, y0, 0, y1); cols.forEach((c, i) => g.addColorStop(i / (cols.length - 1), c)); return g; };
+    if (kind === 'hills') {
+        x.fillStyle = lin(0, H * 0.7, ['#ecd2b4', '#dba182', '#8f9db2']); x.fillRect(0, 0, W, H);
+        x.fillStyle = '#f6e3c8'; x.beginPath(); x.arc(W * 0.68, H * 0.34, Math.min(W, H) * 0.09, 0, Math.PI * 2); x.fill();
+        const hill = (y, amp, col, ph) => {
+            x.fillStyle = col; x.beginPath(); x.moveTo(0, H);
+            for (let i = 0; i <= 48; i++) { const t = i / 48; x.lineTo(t * W, y + Math.sin(t * Math.PI * 1.8 + ph) * amp + Math.sin(t * Math.PI * 5 + ph * 2) * amp * 0.25); }
+            x.lineTo(W, H); x.closePath(); x.fill();
+        };
+        hill(H * 0.55, H * 0.05, '#7f9188', 0.3); hill(H * 0.66, H * 0.06, '#56695f', 1.7); hill(H * 0.79, H * 0.05, '#33443a', 2.6);
+    } else if (kind === 'field') {
+        x.fillStyle = '#d6ad66'; x.fillRect(0, 0, W, H);
+        x.shadowBlur = Math.min(W, H) * 0.05;
+        x.shadowColor = '#b8573a'; x.fillStyle = '#b8573a'; x.fillRect(W * 0.12, H * 0.1, W * 0.76, H * 0.44);
+        x.shadowColor = '#2f4b4f'; x.fillStyle = '#2f4b4f'; x.fillRect(W * 0.12, H * 0.62, W * 0.76, H * 0.27);
+        x.shadowBlur = 0;
+    } else if (kind === 'arcs') {
+        x.fillStyle = '#efe7da'; x.fillRect(0, 0, W, H);
+        const cols = ['#1f3550', '#c4653e', '#d9b26a', '#7f9188', '#1f3550'];
+        x.lineCap = 'butt';
+        cols.forEach((c, i) => { x.strokeStyle = c; x.lineWidth = W * 0.075; x.beginPath(); x.arc(W * 0.14, H * 0.9, W * (0.2 + i * 0.135), -Math.PI / 2, 0); x.stroke(); });
+    } else if (kind === 'fern') {
+        x.fillStyle = '#f1eee4'; x.fillRect(0, 0, W, H);
+        const frond = (bx, lean, len, col) => {
+            x.strokeStyle = col; x.fillStyle = col; x.lineWidth = Math.max(1, W * 0.008);
+            const P = (t) => [bx + lean * W * t * t, H * 0.95 - len * H * t];
+            x.beginPath(); for (let i = 0; i <= 20; i++) { const p = P(i / 20); if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); } x.stroke();
+            for (let i = 2; i < 20; i++) {
+                const t = i / 20, p = P(t), s = (1 - t) * W * 0.11 + W * 0.02;
+                [-1, 1].forEach(side => { x.save(); x.translate(p[0], p[1]); x.rotate(side * 1.05 - lean * 0.4); x.beginPath(); x.ellipse(side * s * 0.5, 0, s * 0.5, s * 0.16, 0, 0, Math.PI * 2); x.fill(); x.restore(); });
+            }
+        };
+        frond(W * 0.38, 0.22, 0.78, '#4d5a36'); frond(W * 0.58, -0.18, 0.66, '#7a8a50'); frond(W * 0.48, 0.05, 0.86, '#61703f');
+    } else {   // tide: a tall seascape
+        x.fillStyle = lin(0, H * 0.46, ['#c3d1d8', '#eef0ea']); x.fillRect(0, 0, W, H * 0.46);
+        x.fillStyle = lin(H * 0.46, H * 0.82, ['#6a8f9b', '#2a4753']); x.fillRect(0, H * 0.46, W, H * 0.36);
+        x.fillStyle = lin(H * 0.82, H, ['#d9ccb2', '#bfae8e']); x.fillRect(0, H * 0.82, W, H * 0.18);
+        x.strokeStyle = 'rgba(255,255,255,0.55)'; x.lineWidth = Math.max(1, H * 0.004);
+        for (let i = 0; i < 9; i++) { const y = H * (0.5 + i * 0.035), a = W * (0.1 + (i * 37 % 50) / 100); x.beginPath(); x.moveTo(a, y); x.lineTo(a + W * (0.18 + (i % 3) * 0.08), y); x.stroke(); }
+        x.fillStyle = 'rgba(255,255,255,0.8)'; x.beginPath(); x.ellipse(W * 0.5, H * 0.82, W * 0.6, H * 0.012, 0, 0, Math.PI * 2); x.fill();
+    }
+}
+const _wbArtCache = {};
+// A painting as a JPEG data URL, at the piece's own proportions so nothing is cropped away.
+// '' where there is no canvas (jsdom), and the opening then draws empty, as a real piece does.
+function _wbArtUrl(i) {
+    if (_wbArtCache[i] != null) return _wbArtCache[i];
+    const spec = SPEC_TPL_DEMO_SALON[i] || SPEC_TPL_DEMO_SALON[0], a = WB_SAMPLE_ART[i] || WB_SAMPLE_ART[0];
+    let url = '';
+    try {
+        const W = 600, H = Math.round(600 * spec.extH / spec.extW);
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const x = c.getContext && c.getContext('2d');
+        if (x) { _wbPaint(a.paint, x, W, H); url = c.toDataURL('image/jpeg', 0.88); }
+    } catch (e) { url = ''; }
+    _wbArtCache[i] = url;
+    return url;
+}
+// One sample piece, built the way _specTplDemoRow builds a card's, but framed and painted.
+function _wbSampleRow(i) {
+    const spec = SPEC_TPL_DEMO_SALON[i] || SPEC_TPL_DEMO_SALON[0];
+    const fr = WB_SAMPLE_FRAMES[spec.frame || 0];
+    const r = _cloneData(dashDefaultData);
+    r.id = spec.id; r.location = WB_SAMPLE_WALL.name; r.imageCode = (WB_SAMPLE_ART[i] || WB_SAMPLE_ART[0]).code;
+    r.artworkUrl = _wbArtUrl(i);
+    r.fType = 'image'; r.swatchDataUrl = _wbFramePath(fr); r.swatchName = fr.code;
+    r.fColor = fr.fColor; r.fCode = fr.code;
+    r.fW = fr.fW; r.fHeight = fr.fHeight; r.rabbetDepth = fr.rabbetDepth;
+    r.extW = spec.extW; r.extH = spec.extH;
+    if (spec.float) { r.useFloatMount = true; r.mount = 'Float Mount'; }
+    // Inches above; the project's unit below, as the card's own builder does.
+    const f = unitFactor('in', (typeof dashUnit !== 'undefined') ? dashUnit : 'in');
+    if (f !== 1) SPEC_TPL_DEMO_LEN.forEach(k => { const v = parseFloat(r[k]); if (!isNaN(v)) r[k] = parseFloat((v * f).toFixed(3)); });
+    return r;
+}
+// The sample wall, in the WALL's unit (elevUnit), for renderElevationToCanvas.
+function _wbSampleWall() {
+    const eu = (typeof elevUnit !== 'undefined') ? elevUnit : 'in';
+    const k = unitFactor('in', eu), kd = unitFactor((typeof dashUnit !== 'undefined') ? dashUnit : 'in', eu);
+    const frames = SPEC_TPL_DEMO_SALON.map((s, i) => {
+        const f = _wbSampleRow(i);
+        SPEC_TPL_DEMO_LEN.forEach(key => { const v = parseFloat(f[key]); if (!isNaN(v)) f[key] = v * kd; });
+        f.x = (s.x + WB_SAMPLE_WALL.dx) * k; f.y = (s.y + WB_SAMPLE_WALL.dy) * k; f.w = s.extW * k; f.h = s.extH * k;
+        f.letter = 'ABCDE'.charAt(i); f.active = true; f.dimTo = [];
+        return f;
     });
+    // The scale figure stands clear of the wall's height dimension.
+    return { id: '__wbsample__', name: WB_SAMPLE_WALL.name, wallW: WB_SAMPLE_WALL.w * k, wallH: WB_SAMPLE_WALL.h * k, frames: frames, personPos: { x: -34 * k } };
+}
+// THE SAMPLE PLAN: a hotel ground floor drawn once onto a canvas. Coordinates are fractions.
+// The pins below sit on its walls; ART.001's wall line is the lobby's east wall, faced by its seating.
+const WB_SAMPLE_PINS = [
+    { key: 'ART.001', num: '01', letters: ['A', 'B', 'C', 'D', 'E'], location: 'LOBBY', cat: 0, planX: 0.515, planY: 0.41, wallLine: { x1: 0.549, y1: 0.31, x2: 0.549, y2: 0.51 } },
+    { key: 'ART.002', num: '02', location: 'RECEPTION', cat: 0, planX: 0.78, planY: 0.12, wallLine: { x1: 0.70, y1: 0.075, x2: 0.86, y2: 0.075 } },
+    { key: 'ART.003', num: '03', letters: ['A', 'B'], location: 'LOUNGE', cat: 1, planX: 0.905, planY: 0.65, wallLine: { x1: 0.945, y1: 0.56, x2: 0.945, y2: 0.74 }, wallPanels: 2 },
+    { key: 'ART.004', num: '04', location: 'CORRIDOR', cat: 0, planX: 0.12, planY: 0.655, wallLine: { x1: 0.06, y1: 0.615, x2: 0.18, y2: 0.615 } },
+    { key: 'ART.005', num: '05', location: 'ELEVATOR LOBBY', cat: 2, planX: 0.095, planY: 0.80, wallLine: { x1: 0.055, y1: 0.76, x2: 0.055, y2: 0.86 } },
+    { key: 'EGD.001', num: '06', location: 'LOUNGE', cat: 1, planX: 0.76, planY: 0.885, wallLine: { x1: 0.60, y1: 0.925, x2: 0.92, y2: 0.925 } }
+];
+let _wbPlanCv;
+function _wbPlanCanvas() {
+    if (_wbPlanCv !== undefined) return _wbPlanCv;
+    const W = 1500, H = 1000;
+    let c = null, x = null;
+    try { c = document.createElement('canvas'); c.width = W; c.height = H; x = c.getContext && c.getContext('2d'); } catch (e) { x = null; }
+    if (!x) { _wbPlanCv = null; return null; }
+    const X = v => v * W, Y = v => v * H;
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    // Furniture and fixtures first, in a light line, so the walls sit over them.
+    x.lineWidth = 2; x.strokeStyle = '#a3a3a3'; x.fillStyle = '#f2f2f2';
+    const box = (a, b, w, h) => { x.fillRect(X(a), Y(b), X(w), Y(h)); x.strokeRect(X(a), Y(b), X(w), Y(h)); };
+    const disc = (a, b, r) => { x.beginPath(); x.arc(X(a), Y(b), X(r), 0, Math.PI * 2); x.fill(); x.stroke(); };
+    x.setLineDash([10, 7]); x.strokeRect(X(0.17), Y(0.23), X(0.33), Y(0.28)); x.setLineDash([]);   // lobby rug
+    box(0.20, 0.28, 0.045, 0.18); box(0.30, 0.31, 0.08, 0.12); disc(0.45, 0.27, 0.022); disc(0.45, 0.47, 0.022);   // seating facing the east wall
+    disc(0.07, 0.11, 0.014); disc(0.52, 0.11, 0.014);
+    box(0.66, 0.17, 0.2, 0.045); box(0.83, 0.17, 0.035, 0.12); disc(0.76, 0.25, 0.014);   // reception desk
+    [[0.66, 0.48], [0.80, 0.48], [0.66, 0.69], [0.80, 0.69]].forEach(t => {
+        disc(t[0], t[1], 0.026);
+        [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(d => disc(t[0] + d[0] * 0.04, t[1] + d[1] * 0.06, 0.011));
+    });
+    box(0.60, 0.865, 0.32, 0.045);                                                     // banquette under the wallcovering
+    [[0.08, 0.86], [0.18, 0.86]].forEach(e => { box(e[0], e[1], 0.08, 0.07); x.beginPath(); x.moveTo(X(e[0]), Y(e[1])); x.lineTo(X(e[0] + 0.08), Y(e[1] + 0.07)); x.moveTo(X(e[0] + 0.08), Y(e[1])); x.lineTo(X(e[0]), Y(e[1] + 0.07)); x.stroke(); });
+    // Walls: heavy outside, lighter inside, with openings.
+    x.strokeStyle = '#262626'; x.lineCap = 'square';
+    const wall = (a, b, c2, d, t) => { x.lineWidth = t; x.beginPath(); x.moveTo(X(a), Y(b)); x.lineTo(X(c2), Y(d)); x.stroke(); };
+    const OUT = 14, IN = 7;
+    wall(0.04, 0.06, 0.38, 0.06, OUT); wall(0.52, 0.06, 0.96, 0.06, OUT);              // north, lobby windows .38-.52
+    wall(0.96, 0.06, 0.96, 0.42, OUT); wall(0.96, 0.52, 0.96, 0.80, OUT); wall(0.96, 0.90, 0.96, 0.94, OUT);   // east, two windows
+    wall(0.04, 0.94, 0.96, 0.94, OUT);                                                  // south
+    wall(0.04, 0.06, 0.04, 0.30, OUT); wall(0.04, 0.40, 0.04, 0.94, OUT);              // west, main entry .30-.40
+    x.lineWidth = 2; x.strokeStyle = '#555555';
+    [[0.38, 0.06, 0.52, 0.06], [0.96, 0.42, 0.96, 0.52], [0.96, 0.80, 0.96, 0.90]].forEach(w => {
+        const v = w[0] === w[2], o = 4;
+        x.beginPath();
+        if (v) { x.moveTo(X(w[0]) - o, Y(w[1])); x.lineTo(X(w[2]) - o, Y(w[3])); x.moveTo(X(w[0]) + o, Y(w[1])); x.lineTo(X(w[2]) + o, Y(w[3])); }
+        else { x.moveTo(X(w[0]), Y(w[1]) - o); x.lineTo(X(w[2]), Y(w[3]) - o); x.moveTo(X(w[0]), Y(w[1]) + o); x.lineTo(X(w[2]), Y(w[3]) + o); }
+        x.stroke();
+    });
+    x.strokeStyle = '#262626';
+    wall(0.56, 0.06, 0.56, 0.20, IN); wall(0.56, 0.28, 0.56, 0.62, IN); wall(0.56, 0.70, 0.56, 0.94, IN);
+    wall(0.56, 0.38, 0.70, 0.38, IN); wall(0.78, 0.38, 0.96, 0.38, IN);
+    wall(0.04, 0.60, 0.20, 0.60, IN); wall(0.44, 0.60, 0.56, 0.60, IN);
+    wall(0.04, 0.72, 0.10, 0.72, IN); wall(0.22, 0.72, 0.32, 0.72, IN); wall(0.36, 0.72, 0.45, 0.72, IN); wall(0.49, 0.72, 0.56, 0.72, IN);
+    wall(0.30, 0.72, 0.30, 0.94, IN); wall(0.43, 0.72, 0.43, 0.94, IN);
+    // Door swings.
+    x.lineWidth = 1.5; x.strokeStyle = '#8a8a8a';
+    const swing = (hx, hy, r, a0, a1) => { x.beginPath(); x.moveTo(X(hx), Y(hy)); x.arc(X(hx), Y(hy), X(r), a0, a1); x.stroke(); };
+    swing(0.04, 0.30, 0.033, 0, Math.PI / 2); swing(0.04, 0.40, 0.033, -Math.PI / 2, 0);
+    swing(0.56, 0.20, 0.053, Math.PI / 2, Math.PI); swing(0.70, 0.38, 0.053, 0, Math.PI / 2);
+    swing(0.32, 0.72, 0.027, 0, Math.PI / 2); swing(0.45, 0.72, 0.027, 0, Math.PI / 2);
+    // Room names.
+    x.fillStyle = '#8c8c8c'; x.font = '600 21px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    [['LOBBY', 0.30, 0.50], ['RECEPTION', 0.76, 0.32], ['LOUNGE', 0.73, 0.585], ['CORRIDOR', 0.30, 0.665],
+     ['ELEV. LOBBY', 0.17, 0.79], ['WOMEN', 0.365, 0.84], ['MEN', 0.495, 0.84]].forEach(l => x.fillText(l[0], X(l[1]), Y(l[2])));
+    _wbPlanCv = c;
+    return c;
+}
+let _wbPlanImgP = null;
+function _wbPlanImg() {
+    if (!_wbPlanImgP) {
+        const c = _wbPlanCanvas();
+        _wbPlanImgP = c ? _loadImg(c.toDataURL('image/png')).catch(() => null) : Promise.resolve(null);
+    }
+    return _wbPlanImgP;
+}
+// The plan's pins as floorplan-key entries, coloured by the project's own categories.
+function _wbPlanEntries() {
+    const cats = _artCats().filter(c => c && c.key);
+    return WB_SAMPLE_PINS.map(p => ({
+        key: p.key, num: p.num, code: p.key, codes: p.letters ? (p.key + ' (' + p.letters.join('/') + ')') : p.key,
+        letters: p.letters || null, location: p.location, category: cats.length ? cats[p.cat % cats.length].key : '',
+        planX: p.planX, planY: p.planY, linkPage: null, wallLine: p.wallLine, wallLines: null, wallPanels: p.wallPanels || 1
+    }));
+}
+// The spec page's plan thumbnail: a square crop round ART.001's wall, shaped like
+// _planCropCanvasForRow's (`_crop`), so _drawPlanCropMarks draws the line and the red box.
+function _wbPlanCrop() {
+    const plan = _wbPlanCanvas(); if (!plan) return null;
+    const g = _wbPlanEntries()[0];
+    const iw = plan.width, ih = plan.height, cw = iw / 3, chh = cw;
+    const mx = (g.wallLine.x1 + g.wallLine.x2) / 2 * iw, my = (g.wallLine.y1 + g.wallLine.y2) / 2 * ih;
+    const cx0 = Math.max(0, Math.min(iw - cw, mx - cw / 2)), cy0 = Math.max(0, Math.min(ih - chh, my - chh / 2));
+    const oc = document.createElement('canvas'); oc.width = 640; oc.height = 640;
+    const x = oc.getContext('2d'); if (!x) return null;
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 640, 640);
+    x.drawImage(plan, cx0, cy0, cw, chh, 0, 0, 640, 640);
+    oc._crop = { cx0: cx0, cy0: cy0, cw: cw, chh: chh, iw: iw, ih: ih, g: g };
+    return oc;
+}
+const _wbImgCache = {};
+function _wbImg(path) { if (!_wbImgCache[path]) _wbImgCache[path] = _loadImg(path).catch(() => null); return _wbImgCache[path]; }
+// The frames page's entries, shaped like _collectProjectFrames' (corner and profile photos).
+async function _wbFrameEntries() {
+    const out = [];
+    for (let i = 0; i < WB_SAMPLE_FRAMES.length; i++) {
+        const fr = WB_SAMPLE_FRAMES[i];
+        const img = await _wbImg(_wbFramePath(fr, 'corner')), profileImg = await _wbImg(_wbFramePath(fr, 'profile'));
+        const product = fr.product || 'Framed Art';
+        out.push({ code: fr.code.replace(/^([A-Za-z]+)-(\d)/, '$1 $2'), finish: fr.finish, sizeText: _frameSizeTextFromParts(fr.fW, fr.fHeight, fr.rabbetDepth),
+            count: WB_SAMPLE_FRAME_USE[i] || 1, img: img, color: img ? null : fr.fColor, profileImg: profileImg, vendor: fr.vendor,
+            maxSizeText: '', name: '', product: product, typeLabel: _frameTypeLabel(product) });
+    }
     return out;
 }
-// Rebuilds the strip. Renders the page only when the selection actually moved,
-// or when the caller forces it: this runs on every include checkbox tick, and a
-// full page render per keystroke-equivalent is not what a checkbox should cost.
+// What the spec drawers take in sample mode (`ctx.sample`). `mark` records where each part
+// landed, so the tags sit on the part itself whatever the layout.
+async function _wbSampleCtx() {
+    const S = { wall: _wbSampleWall(), planCrop: _wbPlanCrop(), marks: {} };
+    S.mark = (k, x, y, w, h) => { if (!S.marks[k]) S.marks[k] = { x: x, y: y, w: w, h: h }; };
+    const byCode = (code) => WB_SAMPLE_FRAMES.find(f => f.code === code) || null;
+    S.frameImgs = async (r) => {
+        const fr = byCode(r && r.fCode); if (!fr) return {};
+        return { cornerImg: await _wbImg(_wbFramePath(fr, 'corner')), profileImg: await _wbImg(_wbFramePath(fr, 'profile')) };
+    };
+    S.strip = async (members) => {
+        const seen = {}, out = [];
+        for (const m of members) {
+            const fr = byCode(m && m.fCode); if (!fr || seen[fr.code]) continue; seen[fr.code] = 1;
+            out.push({ code: fr.code.replace(/^([A-Za-z]+)-(\d)/, '$1 $2'), color: fr.fColor, img: await _wbImg(_wbFramePath(fr, 'corner')), profileImg: await _wbImg(_wbFramePath(fr, 'profile')) });
+        }
+        return out;
+    };
+    return S;
+}
+// The spec / group sample: the card's descriptor (pinned layout, out of every per-page map)
+// with the painted, framed salon pieces in it.
+function _wbSampleDesc(tplKey) {
+    const d = _specTplDemoDesc(tplKey);
+    const members = (d._demoSet || [SPEC_TPL_DEMO_ONE]).map(s => _wbSampleRow(Math.max(0, SPEC_TPL_DEMO_SALON.findIndex(x => x.id === s.id))));
+    d.row = members[0]; d.members = members;
+    // A per-piece layout draws as the real per-piece page. `_manual` (which the cards use to
+    // pin their layout) routes every page to the SET drawer, so the sample pins it with
+    // `_tplFixed` instead and keeps `_manual` for the group layouts only.
+    if (!(SPEC_TEMPLATES[tplKey] || {}).group) { d._manual = false; d._tplFixed = true; d.members = [members[0]]; }
+    return d;
+}
+// ── Breaker and install guide, composed ──
+const WB_DIM_INK = { r: 224, g: 0, b: 0 };
+function _wbLen(inches) {
+    const eu = (typeof elevUnit !== 'undefined') ? elevUnit : 'in';
+    try { return elevFmtU(inches * unitFactor('in', eu)); } catch (e) { return _fmtUnitNum(inches, 'in') + '"'; }
+}
+function _wbDimH(doc, x1, x2, y, label, above) {
+    doc.setDrawColor(WB_DIM_INK.r, WB_DIM_INK.g, WB_DIM_INK.b); doc.setLineWidth(0.6); doc.setLineDashPattern([], 0);
+    doc.line(x1, y, x2, y);
+    [x1, x2].forEach(xx => { doc.line(xx - 2.2, y + 2.2, xx + 2.2, y - 2.2); doc.line(xx, y - 4, xx, y + 4); });
+    doc.setFont(_font('sans'), 'normal'); doc.setFontSize(6.5); doc.setTextColor(WB_DIM_INK.r, WB_DIM_INK.g, WB_DIM_INK.b);
+    doc.text(label, (x1 + x2) / 2, above === false ? y + 7.5 : y - 2.5, { align: 'center' });
+}
+function _wbDimV(doc, y1, y2, x, label) {
+    doc.setDrawColor(WB_DIM_INK.r, WB_DIM_INK.g, WB_DIM_INK.b); doc.setLineWidth(0.6); doc.setLineDashPattern([], 0);
+    doc.line(x, y1, x, y2);
+    [y1, y2].forEach(yy => { doc.line(x - 2.2, yy + 2.2, x + 2.2, yy - 2.2); doc.line(x - 4, yy, x + 4, yy); });
+    doc.setFont(_font('sans'), 'normal'); doc.setFontSize(6.5); doc.setTextColor(WB_DIM_INK.r, WB_DIM_INK.g, WB_DIM_INK.b);
+    doc.text(label, x - 2.5, (y1 + y2) / 2, { align: 'center', angle: 90 });
+}
+// The wall: the REAL wall renderer (frames, mats, art, the scale figure), with the
+// dimensions drawn over it in vector, the way the breaker prints its numbers.
+async function _wbWallInto(doc, S, box, install) {
+    // A wall that fails to draw leaves the rest of the page standing (title, legend, notes, plan).
+    let er = null;
+    try { er = await renderElevationToCanvas(S.wall, null, { dpi: 16 }); } catch (e) { er = null; }
+    if (!er || !er.canvas) return null;
+    const k = Math.min(box.w / er.wIn, box.h / er.hIn);
+    const dw = er.wIn * k, dh = er.hIn * k;
+    const ox = box.x + box.w - dw, oy = box.y + box.h - dh;
+    try { doc.addImage(_docImgSrc(doc, er.canvas, 'image/jpeg', 0.88), 'JPEG', ox, oy, dw, dh); } catch (e) {}
+    const wl = ox + er.wallLeftFrac * dw, wr = ox + er.wallRightFrac * dw, wt = oy + er.wallTopFrac * dh, floor = oy + dh;
+    const X = (inX) => wl + inX * k, Y = (inY) => floor - inY * k;
+    S.mark('wall', wl, wt, wr - wl, floor - wt);
+    const W = WB_SAMPLE_WALL, pcs = SPEC_TPL_DEMO_SALON.map(s => ({ x: s.x + W.dx, y: s.y + W.dy, w: s.extW, h: s.extH }));
+    const gL = Math.min.apply(null, pcs.map(p => p.x)), gR = Math.max.apply(null, pcs.map(p => p.x + p.w));
+    const gB = Math.min.apply(null, pcs.map(p => p.y)), gT = Math.max.apply(null, pcs.map(p => p.y + p.h));
+    const cl = (gB + gT) / 2;
+    _wbDimH(doc, wl, wr, wt - 9, _wbLen(W.w));
+    S.mark('dims', (wl + wr) / 2 - 20, wt - 20, 40, 14);
+    _wbDimV(doc, wt, floor, wl - 9, _wbLen(W.h));
+    // Letters over each piece, as the legend and the notes refer to them.
+    doc.setFont(_font('sans'), 'bold'); doc.setFontSize(8); doc.setTextColor(20, 20, 20);
+    pcs.forEach((p, i) => doc.text('ABCDE'.charAt(i), X(p.x + p.w / 2), Y(p.y + p.h) - 3, { align: 'center' }));
+    // The typical gap between the top row's pieces.
+    _wbDimH(doc, X(pcs[0].x + pcs[0].w), X(pcs[2].x), Y(pcs[0].y + pcs[0].h) - 12, _wbLen(W.gap));
+    // The group's centreline above the floor.
+    doc.setDrawColor(WB_DIM_INK.r, WB_DIM_INK.g, WB_DIM_INK.b); doc.setLineWidth(0.5); doc.setLineDashPattern([4, 2, 1, 2], 0);
+    doc.line(X(gL) - 10, Y(cl), X(gR) + 22, Y(cl)); doc.setLineDashPattern([], 0);
+    doc.setFont(_font('sans'), 'bold'); doc.setFontSize(6); doc.setTextColor(WB_DIM_INK.r, WB_DIM_INK.g, WB_DIM_INK.b);
+    doc.text('CL', X(gL) - 12, Y(cl) + 2, { align: 'right' });
+    _wbDimV(doc, Y(cl), floor, X(gR) + 16, _wbLen(cl) + ' AFF');
+    if (install) {
+        // EQ | EQ to the wall ends, and the group's overall size in a dashed box.
+        const ey = Y(gT) - 26;
+        _wbDimH(doc, wl, X(gL), ey, 'EQ'); _wbDimH(doc, X(gR), wr, ey, 'EQ');
+        doc.setDrawColor(45, 91, 214); doc.setLineWidth(0.6); doc.setLineDashPattern([3, 2], 0);
+        doc.rect(X(gL) - 4, Y(gT) - 9, X(gR) - X(gL) + 8, Y(gB) - Y(gT) + 13, 'S'); doc.setLineDashPattern([], 0);
+        doc.setFont(_font('sans'), 'normal'); doc.setFontSize(6.5); doc.setTextColor(45, 91, 214);
+        doc.text('OAD ' + _wbLen(gR - gL) + 'W × ' + _wbLen(gT - gB) + 'H', X(gL) - 4, Y(gB) + 13);
+    }
+    doc.setTextColor(20, 20, 20); doc.setDrawColor(0, 0, 0);
+    _specThumbCaption(doc, 'Elevation', wr - 30, Math.min(floor + 10, _safeFrameRect(doc.internal.pageSize.getWidth(), doc.internal.pageSize.getHeight()).B));
+    return { wl: wl, wr: wr, wt: wt, floor: floor };
+}
+function _wbNoteLines() {
+    return ['Centre the group on the width of the wall.',
+        'Centreline of the group at ' + _wbLen(WB_SAMPLE_WALL.dy + 57) + ' AFF.',
+        'Typical gap of ' + _wbLen(WB_SAMPLE_WALL.gap) + ' between frames.',
+        'Confirm the wall finish on site before drilling.'];
+}
+function _wbNotesInto(doc, x, y, w, S) {
+    doc.setFont(_font('sans'), 'bold'); doc.setFontSize(IG_NOTE_FS + 0.5); doc.setTextColor(20, 20, 20);
+    doc.text('INSTALLATION NOTE', x, y + IG_NOTE_FS);
+    let ty = y + IG_NOTE_FS + IG_NOTE_HEAD_GAP + IG_NOTE_LEAD;
+    doc.setFont(_font('sans'), 'normal'); doc.setFontSize(IG_NOTE_FS); doc.setTextColor(52, 52, 52);
+    _wbNoteLines().forEach(n => { doc.splitTextToSize(n, w).forEach(l => { doc.text(l, x, ty); ty += IG_NOTE_LEAD; }); ty += IG_NOTE_PARA; });
+    S.mark('notes', x, y, w, ty - y);
+    doc.setTextColor(20, 20, 20);
+    return ty;
+}
+function _wbLegendInto(doc, x, y, w, S) {
+    const rows = SPEC_TPL_DEMO_SALON.map((s, i) => [String.fromCharCode(65 + i), s.id, _wbLen(s.extW) + 'W × ' + _wbLen(s.extH) + 'H']);
+    let ty = y;
+    rows.forEach(r => {
+        doc.setFont(_font('sans'), 'bold'); doc.setFontSize(9); doc.setTextColor(20, 20, 20); doc.text(r[0], x, ty + 10);
+        doc.setFont(_font('spec'), 'normal'); doc.setFontSize(7.5); doc.text(r[1], x + IG_LEG_LETTER_W + 2, ty + 6.5);
+        doc.setTextColor(110, 110, 110); doc.text(r[2], x + IG_LEG_LETTER_W + 2, ty + 15);
+        ty += 21;
+    });
+    S.mark('legend', x, y, w, ty - y);
+    doc.setTextColor(20, 20, 20);
+    return ty;
+}
+function _wbPlanBoxInto(doc, S, x, y, side) {
+    const crop = S.planCrop; if (!crop) return;   // the sample's own crop, not a project one (_planCropCanvasForRow)
+    try { doc.addImage(_docImgSrc(doc, crop, 'image/jpeg', 0.9), 'JPEG', x, y, side, side); } catch (e) {}
+    _drawPlanCropMarks(doc, crop, x, y, side, side);
+    doc.setDrawColor(30, 30, 30); doc.setLineWidth(1); doc.setLineDashPattern([], 0); try { doc.rect(x, y, side, side, 'S'); } catch (e) {}
+    _specThumbCaption(doc, 'Floorplan', x, y + side + 9);
+    S.mark('plan', x, y, side, side);
+}
+async function _wbDrawWallPage(doc, kind, env, S) {
+    const PW = env.PW, PH = env.PH, SR = _safeFrameRect(PW, PH);
+    const install = (kind === 'install');
+    const B = _drawPageTitle(doc, PW, PH, install ? WB_SAMPLE_WALL.name : SPEC_TPL_DEMO_GROUP_ID + 'A-E', 'ELEVATION DETAIL');
+    const top = B.sub + _subtitleClear() + 14;
+    if (!install) {
+        // The full sheet: letter legend, notes and the plan down the left, the wall right.
+        const colW = (SR.R - SR.L) * 0.22;
+        let y = _wbLegendInto(doc, SR.L, top, colW, S) + 8;
+        _wbNotesInto(doc, SR.L, y, colW, S);
+        const side = Math.min(colW, 112);
+        _wbPlanBoxInto(doc, S, SR.L, SR.B - side - 12, side);
+        await _wbWallInto(doc, S, { x: SR.L + colW + 30, y: SR.T + 26, w: SR.R - (SR.L + colW + 30), h: SR.B - 14 - (SR.T + 26) }, false);
+    } else {
+        // One wall per page for the installer: drawing left, notes and the plan right.
+        const colW = (SR.R - SR.L) * 0.21, cx = SR.R - colW;
+        let y = _wbNotesInto(doc, cx, SR.T, colW, S) + 6;
+        doc.setFont(_font('sans'), 'bold'); doc.setFontSize(IG_NOTE_FS + 0.5); doc.text('PIECES', cx, y + IG_NOTE_FS); y += IG_NOTE_FS + 6;
+        _wbLegendInto(doc, cx, y, colW, S);
+        const side = Math.min(colW, 104);
+        _wbPlanBoxInto(doc, S, cx, SR.B - side - 12, side);
+        await _wbWallInto(doc, S, { x: SR.L, y: top + 6, w: cx - 30 - SR.L, h: SR.B - 14 - (top + 6) }, true);
+    }
+    _drawPdfFooter(doc, env.logos || {}, 1, env.meta || {});
+    return true;
+}
+// Draws one tab's sample page. Returns { canvas, marks } (marks in page points).
+let _wbFrameCols = 0;
+async function _wbRenderSample(key, scale) {
+    await _dsBrandFontsReady();
+    const PW = 936, PH = 540;
+    const S = await _wbSampleCtx();
+    if (key === 'spec' || key === 'group') {
+        const d = _wbSampleDesc(_wbTplFor(key === 'group'));
+        d._wbSample = S;
+        const cv = await renderSpecPageCanvas(d, null, scale);
+        return { canvas: cv, marks: S.marks };
+    }
+    const rec = new CanvasPdfRec(PW, PH);
+    rec._pxPerPt = scale;
+    let logos = {}; try { logos = await _getPdfLogos(); } catch (e) {}
+    const meta = _deckFooterMeta();
+    const pk = key === 'frameRec' ? 'card:frameRec' : key === 'floorplanKey' ? _deckPageKey({ kind: 'floorplan', level: 0 }) : '';
+    try { _curPageKey = pk; _curFooter = _resolveFooter(pk); } catch (e) { _curFooter = { text: 'dark' }; }
+    try { if (pk) { await _pageThemeBake(pk); _pageThemeAutoApply(rec, pk, PW, PH); } } catch (e) {}
+    const env = { PW: PW, PH: PH, logos: logos, meta: meta };
+    if (key === 'breaker' || key === 'install') await _wbDrawWallPage(rec, key, env, S);
+    else if (key === 'floorplanKey') {
+        const img = await _wbPlanImg(), entries = _wbPlanEntries();
+        _drawFloorplanKeyPage(rec, logos, 1, meta, entries, img, 'Level 1', { border: _planBorderDeck() });
+        if (img) {
+            const f = _fpPlanFit(PW, PH, img.naturalWidth || img.width, img.naturalHeight || img.height);
+            const p = entries[0];
+            S.mark('pin', f.dx + p.planX * f.dw - 8, f.dy + p.planY * f.dh - 8, 16, 16);
+            S.mark('plan', f.dx, f.dy, f.dw, f.dh);
+        }
+        const TB = _titleBand(PW, PH);
+        S.mark('list', TB.x, TB.body + _subtitleClear(), PW * 0.3, 16);
+    } else if (key === 'frameRec') {
+        const frames = await _wbFrameEntries();
+        const cfg = Object.assign({}, _frameRecCfg(), { cols: _wbFrameCols || _frameRecCfg().cols || 1 });
+        const pages = _frameRecPlanPages(frames, cfg);
+        _drawFrameRecPage(rec, logos, 1, meta, Object.assign({}, pages[0], { cfg: cfg }));
+        const TB = _titleBand(PW, PH);
+        S.mark('cards', TB.x, TB.body + _subtitleClear() + 10, PW * 0.3, 40);
+    }
+    const cv = await rec.render(scale);
+    return { canvas: cv, marks: S.marks };
+}
+// What each number means. `here` = the control is on this tab (it gets the badge and a flash).
+// 8 and 9 are where the page's CONTENT comes from rather than how it looks.
+const WB_SETTINGS = {
+    1: { name: 'Type defaults', here: 'dsProjType' },
+    2: { name: 'Footer & branding', here: 'dsProjFooter' },
+    3: { name: 'Units', here: 'projUnitsRow' },
+    4: { name: 'Spec pages', here: 'dsDeckModeRow' },
+    5: { name: 'Frame effects', here: 'projFrameFxBtn' },
+    6: { name: 'The page’s own panel', where: 'Pages tab' },
+    7: { name: 'Walls', where: 'Walls' },
+    8: { name: 'Floorplan pins', where: 'the floorplan page' },
+    9: { name: 'Items', where: 'Items' }
+};
+// HOW THE PAGES CONNECT: the three places a page's content comes from, and what each feeds.
+const WB_SOURCES = [
+    { n: 9, name: 'Items', feeds: 'Spec pages, group pages, the frames page', say: 'Every piece: its code, size, frame, mat, glass and image.' },
+    { n: 7, name: 'Walls', feeds: 'Breakers, the install guide, every Elevation thumbnail', say: 'Where pieces hang, and the dimensions drawn on them.' },
+    { n: 8, name: 'Floorplan pins', feeds: 'The floorplan page, every Floorplan thumbnail', say: 'One pin per placement: a set’s pieces (A, B, C) share one, and so do its options.' }
+];
+// Tags sit on a part the drawing reported (`at`, a mark), else at a page fraction (x, y).
+const WB_TAG_TITLE = { n: 1, x: 0.03, y: 0.055, say: 'Heading and subheading: face, size and colour.' };
+const WB_TAG_FOOT = { n: 2, x: 0.022, y: 0.952, say: 'Footer: logos, project code, location and page number.' };
+const _wbIsGroup = (d) => !!(SPEC_TEMPLATES[d._specTpl] && SPEC_TEMPLATES[d._specTpl].group);
+// The sample follows the deck's layout when the deck is on that kind, else the one last used for it.
+function _wbTplFor(group) {
+    const t = editorialContent.specTemplate, T = SPEC_TEMPLATES[t];
+    if (T && t !== 'installGuide' && !T.flat && !!T.group === group) return t;
+    return group ? _groupTplKey() : _perPieceTplKey();
+}
+const WB_KINDS = [
+    { key: 'spec', label: 'Spec page', what: 'One page per piece, written from the Items tab.', always: true,
+      // The template cards' demo builder, filled: the sample keeps the card's pinned layout.
+      inc: 'spec', demo: () => _wbSampleDesc(_wbTplFor(false)),
+      match: d => d.kind === 'spec' && !d._install && !_wbIsGroup(d),
+      tags: [WB_TAG_TITLE,
+        { n: 4, x: 0.975, y: 0.045, say: 'This layout is Per piece. Group A/B/C puts a set on one page; Install guide, one page per wall.' },
+        { n: 9, at: 'spec', dx: -17, dy: 2, say: 'Every line is the piece’s row on Items: size, frame code, mat, glass. Change it there and the page follows.' },
+        { n: 3, at: 'spec', fx: 1, dx: 20, dy: 2, say: 'Every size prints in your units, with the second unit in brackets when one is set.' },
+        { n: 1, at: 'spec', fx: 1, dx: 20, dy: 26, say: 'The spec list is in the Spec face; captions and image codes in the Caption style.' },
+        { n: 5, at: 'art', dx: 8, dy: 8, say: 'The drop shadow and the shadow inside the frame.' },
+        { n: 6, at: 'frame', dx: -8, dy: 4, say: 'Frame corner, profile, plan and elevation: tick which show, deck-wide or for one page.' },
+        { n: 8, at: 'plan', dx: 6, dy: 6, say: 'The red box is this placement’s pin and wall line on the floorplan. A to E share pin 01, so every page of the set shows the same spot. No pin yet, and this box stays grey.' },
+        { n: 7, at: 'elev', dx: 6, dy: 6, say: 'The piece’s wall from Walls: this piece at full strength, the rest of the wall faded.' },
+        WB_TAG_FOOT] },
+    { key: 'group', label: 'Group A/B/C', what: 'One page per set: the pieces lettered A, B, C with what they share listed once.', always: true,
+      inc: 'spec', demo: () => _wbSampleDesc(_wbTplFor(true)),
+      match: d => d.kind === 'spec' && !d._install && _wbIsGroup(d),
+      tags: [WB_TAG_TITLE,
+        { n: 4, x: 0.975, y: 0.045, say: 'Switch the whole deck to Group A/B/C under Spec pages.' },
+        { n: 9, x: 0.02, y: 0.235, say: 'What every piece shares prints once; where they differ the line carries the letters (Frame Code A/B/D).' },
+        { n: 3, x: 0.355, y: 0.86, say: 'Shared sizes print once, split by letter where pieces differ.' },
+        { n: 6, x: 0.525, y: 0.34, say: 'Side by side or as hung, a page per set or per piece: on the page’s panel, under This set.' },
+        { n: 7, at: 'elev', dx: 6, dy: 6, say: 'As hung comes from the wall on Walls: move a piece there and this page follows.' },
+        { n: 6, at: 'frame', dx: 6, dy: 6, say: 'The frame strip: each moulding once, corner and profile, ticked on the page’s panel.' },
+        WB_TAG_FOOT] },
+    { key: 'breaker', label: 'Elevation breaker', what: 'A whole-wall page before each set’s spec pages.',
+      off: 'No breakers yet: tick Add elevation breaker page on any spec page’s panel.',
+      match: d => !!(d._install && d._groupKey),
+      tags: [WB_TAG_TITLE,
+        { n: 6, at: 'legend', dx: -15, dy: 2, say: 'Letter legend, installation notes and the plan, down the left: ticked on the page’s panel. See all layouts there shows every arrangement.' },
+        { n: 7, at: 'dims', dx: 0, dy: 2, say: 'The wall and its numbers come from Walls: spacing numbers leader or dashed, the typical gap left unlabelled, floor and ceiling gaps.' },
+        { n: 3, at: 'wall', fy: 0.5, dx: -24, say: 'Dimensions print in your units.' },
+        { n: 8, at: 'plan', dx: 6, dy: 6, say: 'The plan crop is this set’s pin and wall line on the floorplan.' },
+        WB_TAG_FOOT] },
+    { key: 'install', label: 'Install guide', what: 'One page per wall, for the installer: the drawing, letters, sizes and notes.',
+      off: 'Not in this deck: choose Install guide under Spec pages (it needs a wall with pieces on it).',
+      match: d => !!(d._install && !d._groupKey),
+      tags: [WB_TAG_TITLE,
+        { n: 4, x: 0.2, y: 0.205, say: 'Install guide is the third choice under Spec pages.' },
+        { n: 6, at: 'notes', dx: -15, dy: 2, say: 'Installation notes: which ones print, their side and size.' },
+        { n: 7, at: 'wall', dx: 8, dy: 8, say: 'CL, EQ and AFF, gaps and the group box come from the wall’s Guides on Walls.' },
+        { n: 8, at: 'plan', dx: 6, dy: 6, say: 'The plan crop is this wall’s pin on the floorplan.' },
+        WB_TAG_FOOT] },
+    { key: 'floorplanKey', label: 'Floorplan', what: 'Each level’s plan with a pin for every placement.',
+      inc: 'floorplanKey', off: 'No floorplan page: tick Floorplan Key in Include pages and add a plan image.',
+      match: d => d.kind === 'floorplan',
+      tags: [WB_TAG_TITLE,
+        { n: 8, at: 'pin', dx: 30, dy: 8, say: 'Pins are dropped on this page, one per placement. ART.001’s five pieces share pin 01; its options would too. The number follows the code, and the pin’s wall line is the red box on every spec page of that set.' },
+        { n: 9, at: 'list', dx: -10, dy: 4, say: 'The key lists each placement’s code, its letters and location from Items, in code order.' },
+        { n: 6, at: 'plan', dx: 14, dy: 14, say: 'Pin size, wall lines, the plan border and the plan order: on the page’s panel.' },
+        WB_TAG_FOOT] },
+    { key: 'frameRec', label: 'Frames', what: 'Every moulding used in the project, with its corner and profile.',
+      inc: 'frameRec', off: 'Not in this deck: tick Frame Recommendations in Include pages.',
+      match: d => d.kind === 'card' && d.type === 'frameRec',
+      tags: [WB_TAG_TITLE,
+        { n: 9, at: 'cards', dx: -10, dy: 6, say: 'Each moulding on Items, once, with how many pieces use it. The sample uses library frames so it is never empty.' },
+        { n: 6, x: 0.66, y: 0.055, say: 'Columns (1 to 4, watch them change here), card size and grouping by vendor or type: on the page’s panel. Its title is typed there too.' },
+        WB_TAG_FOOT] }
+];
+// One entry per kind: the deck's real pages of that kind, and the sample to draw.
+function _dsPreviewSections() {
+    let pages = [];
+    try { pages = _deckPageList() || []; } catch (e) { pages = []; }
+    let inc = {};
+    try { inc = _dsInclude() || {}; } catch (e) {}
+    return WB_KINDS.map(k => {
+        const real = pages.filter(d => { try { return k.match(d); } catch (e) { return false; } });
+        let desc = null;
+        if (k.demo) { try { desc = k.demo(); } catch (e) {} }
+        // An unticked page stays on the bench (dimmed): it is still worth seeing what it would be.
+        const excluded = !!(k.inc && inc[k.inc] === false);
+        return { key: k.key, label: k.label, kind: k, desc: desc, demo: true, real: excluded ? [] : real, excluded: excluded };
+    });
+}
+function _wbEl(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function _wbBadge(n) {
+    const b = _wbEl('span', 'wb-num', String(n)); b.setAttribute('data-wb-num', n); b.setAttribute('aria-hidden', 'true');
+    // Point at a number anywhere (a setting on the left, a line in the list) and the page lights it.
+    b.addEventListener('mouseenter', () => _wbLightNum(n, true)); b.addEventListener('mouseleave', () => _wbLightNum(n, false));
+    return b;
+}
+function _wbBuildInto(col) {
+    col.innerHTML = '';
+    col.classList.add('wb-col');
+    // 21.04: ONE SCREEN, NO SCROLLING ("so we do not have to scroll, everything can be seen in one
+    // place, especially when you are looking to reference the numbers"). The bench is pinned to the
+    // window's height (_wbFit) while the settings beside it scroll, the page and its numbered list
+    // sit side by side, and Style and How the pages connect are views of the bench, not sections
+    // stacked above the page.
+    const head = _wbEl('div', 'wb-head');
+    const ht = _wbEl('div', 'wb-head-tx');
+    ht.appendChild(_wbEl('h3', null, 'Workbench'));
+    ht.appendChild(_wbEl('p', null, 'The pages FARMHAND builds for you, on a sample project. A number on a page is the setting with the same number on the left.'));
+    head.appendChild(ht);
+    const vw = _wbEl('div', 'wb-views'); vw.id = 'wbViews';
+    WB_VIEWS.forEach(v => {
+        const b = _wbEl('button', _tplTabClass(v.key === _wbView), v.label); b.type = 'button';
+        b.setAttribute('data-wb-view', v.key); b.onclick = () => _wbSetView(v.key);
+        vw.appendChild(b);
+    });
+    head.appendChild(vw);
+    col.appendChild(head);
+    const body = _wbEl('div', 'wb-body');
+    const st = _wbEl('section', 'wb-sec wb-view'); st.id = 'wbStyle'; st.setAttribute('data-wb-view', 'style');
+    body.appendChild(st);
+    // Where the content comes from, and the pages it feeds.
+    const fl = _wbEl('section', 'wb-sec wb-view'); fl.id = 'wbFlow'; fl.setAttribute('data-wb-view', 'flow');
+    fl.appendChild(_wbEl('div', 'wb-cap', 'How the pages connect'));
+    WB_SOURCES.forEach(s => {
+        const b = _wbEl('button', 'wb-src'); b.type = 'button'; b.setAttribute('data-wb-src', s.n);
+        b.appendChild(_wbBadge(s.n));
+        const t = _wbEl('span', 'wb-src-tx');
+        t.appendChild(_wbEl('b', null, s.name));
+        t.appendChild(_wbEl('span', null, s.say));
+        b.appendChild(t);
+        b.appendChild(_wbEl('span', 'wb-src-to', '→ ' + s.feeds));
+        b.title = 'Open ' + s.name;
+        b.onmouseenter = () => _wbLightNum(s.n, true); b.onmouseleave = () => _wbLightNum(s.n, false);
+        b.onclick = () => _wbGo(s.n);
+        fl.appendChild(b);
+    });
+    body.appendChild(fl);
+    const ap = _wbEl('section', 'wb-sec wb-view wb-pages'); ap.setAttribute('data-wb-view', 'pages');
+    // .frame-tabs is the one tab strip in this app; .wrap because six do not fit one line.
+    const tabs = document.createElement('div'); tabs.id = 'dsProjPrevTabs'; tabs.className = 'frame-tabs wrap'; tabs.style.cssText = 'margin-bottom:6px;';
+    ap.appendChild(tabs);
+    const what = _wbEl('div', 'wb-what'); what.id = 'dsProjPrevCap';
+    ap.appendChild(what);
+    // The page and its list side by side; _wbFit sizes the page to the room left.
+    const bench = _wbEl('div', 'wb-bench'); bench.id = 'wbBench';
+    const area = _wbEl('div', 'wb-stage-area'); area.id = 'wbStageArea';
+    const stage = _wbEl('div', 'wb-stage'); stage.id = 'wbStage';
+    const holder = document.createElement('div'); holder.id = 'dsProjCoverPrev';
+    holder.style.cssText = 'box-sizing:border-box; width:100%; height:100%; background:#fff; border:1px solid var(--sheet-edge); box-shadow:var(--sheet-shadow); border-radius:var(--r-6); overflow:hidden; position:relative;';
+    const tags = _wbEl('div', 'wb-tags'); tags.id = 'wbTags';
+    const chip = _wbEl('div', 'wb-chip'); chip.id = 'wbChip'; chip.hidden = true;
+    stage.appendChild(holder); stage.appendChild(tags); stage.appendChild(chip);
+    area.appendChild(stage);
+    bench.appendChild(area);
+    const shapes = _wbEl('div', 'wb-shapes'); shapes.id = 'wbShapes';
+    bench.appendChild(shapes);
+    ap.appendChild(bench);
+    body.appendChild(ap);
+    col.appendChild(body);
+    _wbShowView(col);
+    _wbWatchFit();
+}
+// The bench's three views. Pages is where the numbers are, so it is where the bench opens.
+const WB_VIEWS = [{ key: 'pages', label: 'Pages' }, { key: 'style', label: 'Style' }, { key: 'flow', label: 'How it connects' }];
+let _wbView = 'pages';
+function _wbShowView(root) {
+    // root: the column while it is being built, before openDeckStudio puts it in the page.
+    root = root || document.getElementById('dsProjRight') || document;
+    root.querySelectorAll('.wb-view').forEach(el => { el.hidden = el.getAttribute('data-wb-view') !== _wbView; });
+    root.querySelectorAll('.wb-views [data-wb-view]').forEach(b => b.classList.toggle('active', b.getAttribute('data-wb-view') === _wbView));
+}
+function _wbSetView(key) {
+    if (!WB_VIEWS.some(v => v.key === key)) return;
+    _wbView = key;
+    _wbShowView();
+    if (key === 'style') { try { _wbStyleInto(); } catch (e) {} }
+    _wbFit();
+}
+// Pin the bench to the visible height of the Project tab and fit the page in what is left
+// beside its list, at the page's own shape. Below 820px wide the list goes under the page.
+const WB_LIST_W = 300, WB_NARROW_W = 820;
+function _wbFit() {
+    const col = document.getElementById('dsProjRight'), proj = document.getElementById('dsTabProject');
+    if (!col || !proj || !proj.clientHeight) return;
+    // 18 = the Project tab's padding, top and bottom: the bench sticks 18px from the top.
+    // 21.23: the bench is not enlarged by Display size (style.css undoes the zoom on it), so its
+    // height is in real pixels while the Project tab's is in zoomed ones: scale across.
+    const _z = (document.documentElement.hasAttribute('data-ui-size') && !document.documentElement.classList.contains('phone'))
+        ? (parseFloat(document.documentElement.style.getPropertyValue('--ui-zoom')) || 1) : 1;
+    col.style.height = Math.max(420, Math.round(proj.clientHeight * _z) - 36) + 'px';
+    col.classList.toggle('wb-narrow', !!col.clientWidth && col.clientWidth < WB_NARROW_W);
+    const area = document.getElementById('wbStageArea'), stage = document.getElementById('wbStage');
+    if (!area || !stage) return;
+    const aw = area.clientWidth, ah = area.clientHeight;
+    if (!aw || !ah) return;
+    const w = Math.max(160, Math.floor(Math.min(aw, ah * 936 / 540)));
+    stage.style.width = w + 'px';
+    stage.style.height = Math.round(w * 540 / 936) + 'px';
+}
+let _wbFitObs = null;
+function _wbWatchFit() {
+    if (_wbFitObs || typeof ResizeObserver === 'undefined') { _wbFit(); return; }
+    let raf = 0;
+    _wbFitObs = new ResizeObserver(() => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; _wbFit(); }); });
+    // The Project tab (window height) and the bench (its width) both change the fit. Watched
+    // once the column is in the page; openDeckStudio appends it after building it.
+    requestAnimationFrame(() => {
+        const proj = document.getElementById('dsTabProject'), col = document.getElementById('dsProjRight');
+        if (proj) _wbFitObs.observe(proj);
+        if (col) _wbFitObs.observe(col);
+        _wbFit();
+    });
+}
+// The number badges on the settings themselves. Idempotent: run on every redraw of the left column.
+function _wbNumberSettings() {
+    const row = document.querySelector('#dsTabProject .proj-settings-row');
+    if (row && !row.id) row.id = 'projUnitsRow';
+    const put = (host, n) => { if (!host || host.querySelector(':scope > .wb-num, :scope > :first-child > .wb-num')) return; host.insertBefore(_wbBadge(n), host.firstChild); };
+    const firstOf = (id) => { const h = document.getElementById(id); return h ? h.firstElementChild : null; };
+    put(firstOf('dsProjType'), 1);
+    put(firstOf('dsProjFooter'), 2);
+    if (row) { const ul = row.querySelector('.proj-lbl'); if (ul && !ul.querySelector('.wb-num')) ul.insertBefore(_wbBadge(3), ul.firstChild); }
+    const mode = document.getElementById('dsDeckModeRow');
+    if (mode && mode.previousElementSibling) put(mode.previousElementSibling, 4);
+    const fx = document.getElementById('projFrameFxBtn');
+    if (fx && !fx.querySelector('.wb-num')) fx.insertBefore(_wbBadge(5), fx.firstChild);
+}
+// Style at a glance: the five type slots as they print.
+function _wbStyleInto() {
+    const host = document.getElementById('wbStyle'); if (!host) return;
+    host.innerHTML = '';
+    host.appendChild(_wbEl('div', 'wb-cap', 'Style at a glance'));
+    const grid = _wbEl('div', 'wb-type');
+    const spec = { font: _specFont(), size: 8.5, color: '#141414' };
+    [['Titles', _titleStyle(), 'Spring Collection', true],
+     ['Sub', _subtitleStyle(), 'Lobby and second floor', true],
+     ['Body', _paragraphStyle(), 'Paragraphs in the text boxes you add.', false],
+     ['Caption', _specCodeStyle(), 'IMAGE_CODE  ART.01', false],
+     ['Spec', spec, 'Frame Size .......... 24 x 36 in', false]].forEach(([name, s, sample, isTitle]) => {
+        const r = _wbEl('div', 'wb-type-row');
+        const l = _wbEl('div', 'wb-type-lbl'); l.appendChild(_wbBadge(1)); l.appendChild(document.createTextNode(name));
+        const smp = _wbEl('div', 'wb-type-smp', sample);
+        // Page points to screen: a 32pt heading shows about 26px, an 8.5pt spec line about 11px.
+        const px = Math.max(10, Math.min(30, Math.round((s.size || 12) * 0.8 + 2)));
+        smp.style.fontFamily = _fontCss(s.font, isTitle ? 'display' : 'sans');
+        smp.style.fontSize = px + 'px';
+        smp.style.color = s.color || '#141414';
+        if (isTitle && name === 'Titles') { smp.style.fontWeight = _pdfTitleStyle(s.font) === 'bold' ? '700' : '400'; smp.style.textTransform = 'uppercase'; }
+        const meta = _wbEl('div', 'wb-type-meta', (_fontLabel(s.font, isTitle ? 'display' : 'sans') || s.font) + (name === 'Spec' ? '' : ' · ' + s.size + 'pt'));
+        r.appendChild(l); r.appendChild(smp); r.appendChild(meta);
+        grid.appendChild(r);
+    });
+    host.appendChild(grid);
+}
+// Rebuilds the strip. Renders the page only when the selection moved or the caller forces it.
 function _dsRenderPreviewTabs(renderPage) {
     const bar = document.getElementById('dsProjPrevTabs'); if (!bar) return;
     const secs = _dsPreviewSections();
@@ -25384,78 +26770,181 @@ function _dsRenderPreviewTabs(renderPage) {
     bar.innerHTML = '';
     secs.forEach(sec => {
         const b = document.createElement('button');
-        // .frame-tab is the one panel tab strip in this app; state is the class,
-        // never a rewritten style string.
-        b.className = 'frame-tab' + (sec.key === _dsPreviewTab ? ' active' : '');
+        // State is the class, never a rewritten style string. Dimmed = not in your deck.
+        b.className = 'frame-tab' + (sec.key === _dsPreviewTab ? ' active' : '') + (_wbInDeck(sec) ? '' : ' wb-off');
         b.textContent = sec.label;
+        b.title = sec.real.length ? ('Your deck has ' + sec.real.length) : (sec.kind.off || '');
         b.onclick = () => _dsSelectPreviewTab(sec.key);
         bar.appendChild(b);
     });
+    try { _wbNumberSettings(); } catch (e) {}
     if (renderPage || _dsPreviewTab !== before) _dsRenderCoverPreview();
 }
+// Spec and group pages are always possible (they draw from Items); the others need a page.
+function _wbInDeck(sec) { return !sec.excluded && (sec.kind.always || sec.real.length > 0); }
 function _dsSelectPreviewTab(key) {
     if (_dsPreviewTab === key) return;
     _dsPreviewTab = key;
     _dsRenderPreviewTabs(true);
 }
-// Renders whichever tab is active. Keeps its old name because openDeckStudio and
-// the Refresh button already call it.
+// Point at a setting: on this tab it scrolls into view and flashes; elsewhere it goes there.
+function _wbGo(n, sec) {
+    const S = WB_SETTINGS[n]; if (!S) return;
+    if (S.here) {
+        const el = document.getElementById(S.here);
+        const box = (S.here === 'dsDeckModeRow' && el) ? el.parentNode : el;
+        if (box) { try { box.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} box.classList.add('ds-flash'); setTimeout(() => box.classList.remove('ds-flash'), 1200); }
+        return;
+    }
+    if (n === 7) { try { _tourElevTab('guides'); } catch (e) {} return; }
+    if (n === 9) { try { switchView('dashboard'); } catch (e) {} return; }
+    if (n === 8) { _wbGoPins(); return; }
+    if (n === 6) _wbOpenPage(sec);
+}
+// Pins are dropped on the floorplan page in Deck Studio.
+function _wbGoPins() {
+    let ok = false;
+    try { _dsTab('pages'); ok = _dsJumpToFloorplan(0); } catch (e) { ok = false; }
+    if (!ok) _toast('No floorplan page yet', 'Tick Floorplan Key under Include pages and add a plan image; pins are dropped on that page.');
+}
+function _wbOpenPage(sec) {
+    const d = sec && sec.real && sec.real[0]; if (!d) return;
+    _dsTab('pages');
+    try { _dsRestoreSel(_deckPageKey(d), d.kind); } catch (e) {}
+}
+// Where a tag sits, as page fractions: on its mark when the drawing reported one.
+function _wbTagPos(t, marks) {
+    const m = t.at && marks && marks[t.at];
+    if (m) return { x: Math.max(0.015, Math.min(0.985, (m.x + (t.fx || 0) * m.w + (t.dx || 0)) / 936)), y: Math.max(0.03, Math.min(0.97, (m.y + (t.fy || 0) * m.h + (t.dy || 0)) / 540)) };
+    if (t.x != null) return { x: t.x, y: t.y };
+    return null;
+}
+function _wbTagsInto(sec, marks) {
+    const tags = document.getElementById('wbTags'), list = document.getElementById('wbShapes');
+    if (tags) tags.innerHTML = '';
+    if (list) list.innerHTML = '';
+    if (!sec) return;
+    const k = sec.kind;
+    // A tag anchored to a part this layout does not draw (no plan on it) is left off,
+    // and so is its line, so the list never describes something that is not there.
+    const shown = (k.tags || []).filter(t => !t.at || !marks || marks[t.at] || t.x != null);
+    shown.forEach((t, i) => {
+        if (!tags) return;
+        const pos = _wbTagPos(t, marks);
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'wb-tag';
+        b.textContent = String(t.n); b.setAttribute('data-wb-tag', t.n);
+        if (pos) { b.style.left = (pos.x * 100) + '%'; b.style.top = (pos.y * 100) + '%'; } else b.hidden = true;
+        b.title = WB_SETTINGS[t.n].name + ': ' + t.say;
+        b.onmouseenter = () => _wbLight(i, true); b.onmouseleave = () => _wbLight(i, false);
+        b.onclick = () => _wbGo(t.n, sec);
+        tags.appendChild(b);
+    });
+    if (!list) return;
+    list.appendChild(_wbEl('div', 'wb-cap', 'What shapes this page'));
+    shown.forEach((t, i) => {
+        const S = WB_SETTINGS[t.n];
+        const r = _wbEl('div', 'wb-shape'); r.setAttribute('data-wb-i', i);
+        r.appendChild(_wbBadge(t.n));
+        const tx = _wbEl('div', 'wb-shape-tx');
+        // Name and its button on one line, the sentence under: the list fits beside the page.
+        const hd = _wbEl('div', 'wb-shape-hd');
+        hd.appendChild(_wbEl('b', null, S.name));
+        const canGo = S.here || t.n === 7 || t.n === 8 || t.n === 9 || (t.n === 6 && sec.real.length);
+        if (canGo) {
+            const go = _wbEl('button', 'action-btn btn-secondary wb-go', S.here ? 'Show' : ('Open ' + (t.n === 6 ? 'page' : S.where)));
+            go.type = 'button'; go.onclick = () => _wbGo(t.n, sec);
+            hd.appendChild(go);
+        }
+        tx.appendChild(hd);
+        tx.appendChild(_wbEl('span', null, t.say));
+        r.appendChild(tx);
+        r.onmouseenter = () => _wbLight(i, true); r.onmouseleave = () => _wbLight(i, false);
+        list.appendChild(r);
+    });
+}
+// A tag and its line light together.
+function _wbLight(i, on) {
+    const tag = document.querySelectorAll('#wbTags .wb-tag')[i];
+    const row = document.querySelector('#wbShapes [data-wb-i="' + i + '"]');
+    if (tag) tag.classList.toggle('lit', on);
+    if (row) { row.classList.toggle('lit', on); if (on && row.scrollIntoView) { try { row.scrollIntoView({ block: 'nearest' }); } catch (e) {} } }
+}
+// A source in How the pages connect lights every tag of its number on the page.
+function _wbLightNum(n, on) {
+    document.querySelectorAll('#wbTags .wb-tag').forEach((t, i) => { if (t.getAttribute('data-wb-tag') === String(n)) _wbLight(i, on); });
+}
+// The frames tab steps its columns 1 to 4 so the option is seen, not read about ("maybe have
+// it auto change the columns so designers know they can do that"). Preview only: the deck's
+// own setting is never written. Not under reduced motion; it stops when the tab is left.
+let _wbColsTimer = null;
+const WB_COLS_STEP_MS = 2600;
+function _wbColsStop() { if (_wbColsTimer) { clearTimeout(_wbColsTimer); _wbColsTimer = null; } _wbFrameCols = 0; }
+function _wbReducedMotion() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+function _wbColsChip() {
+    const chip = document.getElementById('wbChip'); if (!chip) return;
+    const on = _dsPreviewTab === 'frameRec';
+    chip.hidden = !on;
+    if (on) chip.textContent = 'Columns: ' + (_wbFrameCols || _frameRecCfg().cols || 1) + ' of 4 · set on the page’s panel';
+}
+function _wbColsTick() {
+    _wbColsTimer = null;
+    const holder = document.getElementById('dsProjCoverPrev');
+    if (_dsPreviewTab !== 'frameRec' || !holder || !holder.isConnected || !holder.offsetParent) { _wbColsStop(); return; }
+    _wbFrameCols = (_wbFrameCols % 4) + 1;
+    _dsRenderCoverPreview();
+}
+// Renders the open tab. Keeps its old name: Type defaults, the footer, the font-arrival hook
+// and the Project tab all call it.
 async function _dsRenderCoverPreview() {
     const holder = document.getElementById('dsProjCoverPrev'); if (!holder) return;
+    try { _wbStyleInto(); } catch (e) {}
     const cap = document.getElementById('dsProjPrevCap');
-    const msg = (t) => '<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#aaa; font-size:var(--fs-70);">' + t + '</div>';
+    const msg = (t) => '<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#888; font-size:var(--fs-70); padding:0 24px; text-align:center;">' + t + '</div>';
     const secs = _dsPreviewSections();
     let sec = null;
     for (let i = 0; i < secs.length; i++) { if (secs[i].key === _dsPreviewTab) { sec = secs[i]; break; } }
     if (!sec) sec = secs[0] || null;
-    if (!sec) {
-        holder.innerHTML = msg('No pages included');
-        if (cap) cap.textContent = 'Tick a page above to preview it.';
-        return;
-    }
+    if (!sec) { holder.innerHTML = msg('Nothing to show'); return; }
+    if (sec.key !== 'frameRec') _wbColsStop();
+    else if (!_wbFrameCols) _wbFrameCols = Math.max(1, Math.min(4, _frameRecCfg().cols || 1));
+    _wbColsChip();
+    const k = sec.kind, n = sec.real.length;
     if (cap) {
-        cap.textContent = sec.demo
-            ? ('Standard demo ' + sec.label.toLowerCase() + ' page: a fixed example piece, so every type slot is visible. Your own pages use these settings.')
-            : ('Live preview of ' + sec.label + ': the real page, as the deck will build it.');
+        cap.innerHTML = '';
+        cap.appendChild(_wbEl('b', null, k.what));
+        cap.appendChild(document.createTextNode(' '));
+        const inc = { spec: 'Spec Pages', floorplanKey: 'Floorplan Key', frameRec: 'Frame Recommendations' };
+        let tail;
+        if (sec.excluded) tail = 'Not in your deck: ' + (inc[k.inc] || k.inc) + ' is unticked in Include pages.';
+        else if (n) tail = 'Your deck has ' + n + '.';
+        else tail = k.always ? 'None in your deck yet.' : (k.off || 'None in your deck yet.');
+        cap.appendChild(_wbEl('span', null, 'Shown on a sample project (library frames, sample art and plan). ' + tail));
     }
-    // Another tab clicked while this one is still rendering must not have its
-    // result painted over the new selection when it finally resolves.
+    // Another tab clicked while this one is still rendering must not be painted over.
     const token = ++_dsPreviewToken;
+    _wbTagsInto(sec, null);
+    _wbFit();
     const w = holder.clientWidth || 560, h = Math.round(w * 540 / 936);
-    try {
-        // The instant HTML mock first, the same one the rail paints. For a page
-        // built from ELEMENTS this is not a placeholder, it is the answer:
-        // _deckMockHTML routes those to _mbThumbInner, and the canvas shim lacks
-        // Druk's metrics and overlaps large display type. So an element page stops
-        // here rather than being replaced by a worse render of itself.
-        const pg = (sec.desc.kind === 'layout' || sec.desc.kind === 'fixed') ? sec.desc.page : null;
-        const hasEls = !!(pg && Array.isArray(pg.elements) && pg.elements.length);
-        // 19.06: AN ELEMENT PAGE IS PICTURED BY THE RAIL'S OWN BUILDER, _dsElementPageThumbHTML:
-        // page background (image, colour, gradient, tint), dark-page ink, notes and stamps,
-        // and the footer. The bare _deckMockHTML painted the elements on white, so a cover
-        // with a background image showed none of it here, and Refresh redrew the same thing.
-        if (hasEls) { holder.innerHTML = _dsElementPageThumbHTML(sec.desc, w, h, undefined, true); return; }
+    // The layout's mock goes up at once on a spec or group tab, so the tab never stands empty.
+    if ((sec.key === 'spec' || sec.key === 'group') && sec.desc && (!holder.firstChild || !holder.querySelector('canvas'))) {
         holder.innerHTML = '<div style="position:absolute; inset:0; background:#fff;">' + _deckMockHTML(sec.desc, w, h) + '</div>';
-        // THE FOOTER IS PART OF THE PAGE, so a preview without one is a preview of
-        // something that does not print. Canvas-rendered pages already carry it, drawn
-        // by _drawPdfFooter through the same doc the real PDF uses; the HTML mock has
-        // no footer of its own, so it borrows _dsAddFooter — the SAME overlay the Pages
-        // tab centre uses, rather than a second one that could drift from it.
-        //
-        // Deliberately not behind a toggle: it is baked into the canvas on the other
-        // half of the tabs, so a switch could only ever hide it on some of them, and a
-        // control that works on half the tabs is worse than no control.
-    } catch (e) { holder.innerHTML = msg('Rendering\u2026'); }
+    }
     await _dsBrandFontsReady();
     if (token !== _dsPreviewToken) return;
     try {
-        const cv = await renderDeckPageCanvas(sec.desc);
+        const out = await _wbRenderSample(sec.key, _previewScale('center'));
         if (token !== _dsPreviewToken) return;
+        const cv = out && out.canvas;
         if (cv) { holder.innerHTML = ''; cv.style.cssText = 'width:100%; height:100%; display:block; object-fit:contain;'; holder.appendChild(cv); }
+        else if (!holder.firstChild) holder.innerHTML = msg('Preview unavailable');
+        _wbTagsInto(sec, (out && out.marks) || {});
     } catch (e) {
-        // Keep whatever mock is already showing rather than blanking a page that
-        // very nearly rendered.
         if (token === _dsPreviewToken && !holder.firstChild) holder.innerHTML = msg('Preview unavailable');
+    }
+    if (token !== _dsPreviewToken) return;
+    if (sec.key === 'frameRec' && !_wbReducedMotion()) {
+        if (_wbColsTimer) clearTimeout(_wbColsTimer);
+        _wbColsTimer = setTimeout(_wbColsTick, WB_COLS_STEP_MS);
     }
 }
 function _dsOpenTemplateEditor() {
@@ -26494,8 +27983,10 @@ function _dsPageActionsInto(parent, desc) {
     const key = _deckPageKey(desc);
     if (!key) return;
     const anns = (editorialContent.annotations && editorialContent.annotations[key]) || [];
-    const built = !!(desc.kind === 'spec' && _dsBuilt[key]);
-    if (!anns.length && !built) return;
+    // REVERT TO LIVE PREVIEW IS GONE (21.06). Every spec page's live render has been kept as its
+    // built picture since 18.69, so reverting dropped a picture and redrew the same one: a button
+    // that visibly did nothing ("I'm not sure that button is doing anything on the spec page").
+    if (!anns.length) return;
     const wrap = document.createElement('div');
     wrap.id = '_dsPageActions';
     wrap.style.cssText = 'margin:0 0 14px; padding-top:10px; border-top:1px solid var(--border-color);';
@@ -26503,15 +27994,6 @@ function _dsPageActionsInto(parent, desc) {
     lbl.textContent = 'THIS PAGE';
     lbl.style.cssText = 'font-size:var(--fs-60); font-weight:700; letter-spacing:0.4px; color:var(--text-muted); margin-bottom:6px;';
     wrap.appendChild(lbl);
-    if (built) {
-        const b = document.createElement('button');
-        b.textContent = 'Revert to live preview';
-        b.className = 'action-btn btn-secondary';
-        b.style.cssText = 'width:100%; height:26px; font-size:var(--fs-65); margin-bottom:5px;';
-        b.title = 'Drop the built render for this page and go back to the live preview';
-        b.onclick = () => { _dsClearBuilt(key); };
-        wrap.appendChild(b);
-    }
     if (anns.length) {
         const b = document.createElement('button');
         b.textContent = 'Clear text & images (' + anns.length + ')';
@@ -26677,7 +28159,7 @@ function _dsRunPreflight() {
     // drawing and REFUSE artwork, so listing them as "no artwork" was an error nobody
     // could ever clear. Each issue also carries `go` (a _jumpGo target), so the fix is
     // one click away where the fix actually lives: artwork on the dashboard, a missing
-    // wall placement on the dashboard (Push to Wall), not on the spec page about it.
+    // wall placement on the piece itself, not on the spec page about it.
     _deckSpecRows().forEach(r => {
         if (!r || !r.id) return;
         const specIdx = pages.findIndex(d => d.kind === 'spec' && d.row && d.row.id === r.id);
@@ -26757,6 +28239,8 @@ function _dsRunPreflight() {
     try { issues.push.apply(issues, _artTypePreflight(pages)); } catch (e) {}
     // A sourced object with no link, no price or short stock (20.85, the FSO procedure).
     try { issues.push.apply(issues, _objectPreflight()); } catch (e) {}
+    // A timeline stage date still reading TBD (21.19).
+    try { issues.push.apply(issues, _timelinePreflight(pages)); } catch (e) {}
     // A picture too small for the size it prints (20.10).
     try { issues.push.apply(issues, _printResPreflight()); } catch (e) {}
     // A client elevation nobody calibrated (20.65).
@@ -27263,7 +28747,7 @@ function _dsRenderTemplateRail(rail) {
         cell.style.cssText = 'width:' + thumbW + 'px; padding:0; border:2px solid ' + (editing ? 'var(--ui-active)' : 'var(--border-color)') + '; border-radius:var(--r-4); overflow:hidden; background:#fff; cursor:pointer; display:flex; flex-direction:column;';
         const th = document.createElement('div'); th.style.cssText = 'position:relative; width:100%; height:' + thumbH + 'px; background:#fff; pointer-events:none;';
         th.innerHTML = _mbThumbInner({ elements: els }, thumbW, thumbH); cell.appendChild(th);
-        const nm = document.createElement('div'); nm.textContent = name; nm.style.cssText = 'font-size:var(--fs-50); color:var(--text-main); padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-top:1px solid var(--border-color); pointer-events:none;'; cell.appendChild(nm);
+        const nm = document.createElement('div'); nm.textContent = name; nm.style.cssText = 'font-size:var(--fs-50); color:var(--text-main); background:var(--bg-panel); padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-top:1px solid var(--border-color); pointer-events:none;'; cell.appendChild(nm);
         cell.title = name;
         cell.onclick = onClick;
         if (item && (item.source === 'master' || item.source === 'user')) {
@@ -27407,7 +28891,7 @@ function _dsRenderToolsTemplatesTab() {
         cell.style.cssText = 'width:' + thumbW + 'px; padding:0; border:2px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; border-radius:var(--r-4); overflow:hidden; background:#fff; cursor:pointer; display:flex; flex-direction:column;';
         const th = document.createElement('div'); th.style.cssText = 'position:relative; width:100%; height:' + thumbH + 'px; background:#fff; pointer-events:none;';
         th.innerHTML = _mbThumbInner({ elements: els }, thumbW, thumbH); cell.appendChild(th);
-        const nm = document.createElement('div'); nm.textContent = name; nm.style.cssText = 'font-size:var(--fs-50); color:var(--text-main); padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-top:1px solid var(--border-color); pointer-events:none;'; cell.appendChild(nm);
+        const nm = document.createElement('div'); nm.textContent = name; nm.style.cssText = 'font-size:var(--fs-50); color:var(--text-main); background:var(--bg-panel); padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-top:1px solid var(--border-color); pointer-events:none;'; cell.appendChild(nm);
         cell.title = name;
         cell.onclick = onClick;
         if (item && (item.source === 'master' || item.source === 'user')) {
@@ -27705,7 +29189,7 @@ function _dsRenderTemplatesTab() {
         const it = items.find(x => x.selKey === _dsTplSelected);
         if (!it) { const e = document.createElement('div'); e.style.cssText = 'font-size:var(--fs-70); color:var(--text-muted); padding:20px; text-align:center;'; e.textContent = 'Select a template on the left to preview it here.'; previewCol.appendChild(e); return; }
         const pw = 460, ph = Math.round(pw * 540 / 936);
-        const card = document.createElement('div'); card.style.cssText = 'border:1px solid var(--border-color); border-radius:var(--r-8); overflow:hidden; background:#fff;';
+        const card = document.createElement('div'); card.style.cssText = 'border:1px solid var(--sheet-edge); box-shadow:var(--sheet-shadow); border-radius:var(--r-8); overflow:hidden; background:#fff;';
         const th = document.createElement('div'); th.style.cssText = 'position:relative; width:100%; height:' + ph + 'px; background:#fff;';
         th.innerHTML = _mbThumbInner({ elements: it.els }, pw, ph); card.appendChild(th);
         previewCol.appendChild(card);
@@ -27753,7 +29237,7 @@ function _dsRenderTemplatesTab() {
             cell.style.cssText = 'width:' + thumbW + 'px; padding:0; border:2px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; border-radius:var(--r-4); overflow:hidden; background:#fff; cursor:pointer; display:flex; flex-direction:column;';
             const th = document.createElement('div'); th.style.cssText = 'position:relative; width:100%; height:' + thumbH + 'px; background:#fff; pointer-events:none;';
             th.innerHTML = _mbThumbInner({ elements: it.els }, thumbW, thumbH); cell.appendChild(th);
-            const nm = document.createElement('div'); nm.textContent = it.name; nm.style.cssText = 'font-size:var(--fs-50); color:var(--text-main); padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-top:1px solid var(--border-color); pointer-events:none;'; cell.appendChild(nm);
+            const nm = document.createElement('div'); nm.textContent = it.name; nm.style.cssText = 'font-size:var(--fs-50); color:var(--text-main); background:var(--bg-panel); padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-top:1px solid var(--border-color); pointer-events:none;'; cell.appendChild(nm);
             cell.title = it.name;
             cell.onclick = () => { _dsTplSelected = it.selKey; listCol.querySelectorAll('.tpl-card').forEach(c2 => { c2.style.borderColor = 'var(--border-color)'; }); cell.style.borderColor = 'var(--ui-active)'; renderPreview(); };
             grid.appendChild(cell);
@@ -28525,7 +30009,7 @@ function _dsRenderRail() {
         // isolation (19.50): a page preview carries its own high-z layers (an element page's
         // notes/footer overlay is z 8000); they stack INSIDE the thumbnail, never over the
         // rail's pinned bar as it scrolls under.
-        thumb.style.cssText = 'position:relative; isolation:isolate; width:' + tw + 'px; height:' + th + 'px; background:#fff; border-radius:var(--r-4); overflow:hidden; border:2px solid ' + (i === _dsIndex ? 'var(--ui-active)' : 'var(--border-color)') + ';';
+        thumb.style.cssText = 'position:relative; isolation:isolate; width:' + tw + 'px; height:' + th + 'px; background:#fff; border-radius:var(--r-4); overflow:hidden; border:2px solid ' + (i === _dsIndex ? 'var(--ui-active)' : 'var(--sheet-edge)') + ';';
         const _tck = _dsThumbCacheKey(desc);
         thumb.dataset.thumbKey = _tck;
         const _pid = _deckPageKey(desc) || (desc.kind + ':' + i);
@@ -29974,8 +31458,8 @@ function _dsSyncToolbar() {
         if (isShape) {
             const wl = document.getElementById('dsShapeStrokeWLbl'); if (wl) wl.textContent = a.stroke ? (a.strokeW || 1.5).toFixed(1) : '\u2014';
             const sc = document.getElementById('dsShapeStrokeColor'); if (sc && a.stroke) sc.value = a.stroke;
-            const ft = document.getElementById('dsShapeFillToggle'); if (ft) { const on = a.fill === 'none'; ft.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; ft.style.color = on ? '#fff' : 'var(--text-main)'; }
-            const al = document.getElementById('dsShapeAspectLock'); if (al) { const on = !!a.lockAspect; al.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; al.style.color = on ? '#fff' : 'var(--text-main)'; }
+            const ft = document.getElementById('dsShapeFillToggle'); if (ft) { const on = a.fill === 'none'; ft.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; ft.style.color = on ? 'var(--on-accent)' : 'var(--text-main)'; }
+            const al = document.getElementById('dsShapeAspectLock'); if (al) { const on = !!a.lockAspect; al.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; al.style.color = on ? 'var(--on-accent)' : 'var(--text-main)'; }
         }
     }
     const imgGrp = document.getElementById('dsImgGroup');
@@ -29984,7 +31468,7 @@ function _dsSyncToolbar() {
         imgGrp.style.display = showImg ? 'inline-flex' : 'none';
         if (showImg) {
             const cb = document.getElementById('dsClearImgBtn'); if (cb) cb.style.display = a.dataUrl ? 'inline-flex' : 'none';
-            const ct = document.getElementById('dsCapToggle'); if (ct) { const on = !!a.showCaption; ct.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; ct.style.color = on ? '#fff' : 'var(--text-main)'; }
+            const ct = document.getElementById('dsCapToggle'); if (ct) { const on = !!a.showCaption; ct.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; ct.style.color = on ? 'var(--on-accent)' : 'var(--text-main)'; }
             const ca = document.getElementById('dsCapAlign'); if (ca) { ca.style.display = a.showCaption ? 'inline-flex' : 'none'; ca.textContent = ((a.capAlign || 'center')[0] || 'c').toUpperCase(); }
         }
     }
@@ -29993,16 +31477,16 @@ function _dsSyncToolbar() {
         arrowGrp.style.display = isArrow ? 'inline-flex' : 'none';
         if (isArrow) {
             const wl = document.getElementById('dsArrowWeightLbl'); if (wl) wl.textContent = (a.weight || 1.4).toFixed(1);
-            const tipB = document.getElementById('dsArrowTip'); if (tipB) { const on = a.tip === 'none'; tipB.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; tipB.style.color = on ? '#fff' : 'var(--text-main)'; tipB.title = on ? 'Plain line (click for arrowhead)' : 'Arrowhead (click for plain line)'; }
-            const capB = document.getElementById('dsArrowStartCap'); if (capB) { const on = a.startCap === 'circle'; capB.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; capB.style.color = on ? '#fff' : 'var(--text-main)'; }
+            const tipB = document.getElementById('dsArrowTip'); if (tipB) { const on = a.tip === 'none'; tipB.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; tipB.style.color = on ? 'var(--on-accent)' : 'var(--text-main)'; tipB.title = on ? 'Plain line (click for arrowhead)' : 'Arrowhead (click for plain line)'; }
+            const capB = document.getElementById('dsArrowStartCap'); if (capB) { const on = a.startCap === 'circle'; capB.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; capB.style.color = on ? 'var(--on-accent)' : 'var(--text-main)'; }
         }
     }
-    const shB = document.getElementById('dsAnnShadow'); if (shB) { const on = (isImage || isShape) && a.shadow; shB.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; shB.style.color = on ? '#fff' : 'var(--text-main)'; }
+    const shB = document.getElementById('dsAnnShadow'); if (shB) { const on = (isImage || isShape) && a.shadow; shB.style.background = on ? 'var(--ui-active)' : 'var(--bg-input)'; shB.style.color = on ? 'var(--on-accent)' : 'var(--text-main)'; }
     const sz = document.getElementById('dsAnnSizeLbl'); if (sz) sz.textContent = isText ? Math.round((a.size || 0.03) * 540) : '\u2014';
     const alb = document.getElementById('dsAnnAlignBtn');
     if (alb) alb.innerHTML = _dsAlignIconSVG(isText ? (a.align || 'left') : 'left');
-    const b = document.getElementById('dsAnnBold'); if (b) { b.style.background = (isText && a.bold) ? 'var(--ui-active)' : 'var(--bg-input)'; b.style.color = (isText && a.bold) ? '#fff' : 'var(--text-main)'; }
-    const it = document.getElementById('dsAnnItalic'); if (it) { it.style.background = (isText && a.italic) ? 'var(--ui-active)' : 'var(--bg-input)'; it.style.color = (isText && a.italic) ? '#fff' : 'var(--text-main)'; }
+    const b = document.getElementById('dsAnnBold'); if (b) { b.style.background = (isText && a.bold) ? 'var(--ui-active)' : 'var(--bg-input)'; b.style.color = (isText && a.bold) ? 'var(--on-accent)' : 'var(--text-main)'; }
+    const it = document.getElementById('dsAnnItalic'); if (it) { it.style.background = (isText && a.italic) ? 'var(--ui-active)' : 'var(--bg-input)'; it.style.color = (isText && a.italic) ? 'var(--on-accent)' : 'var(--text-main)'; }
     // Keep the docked styles list (right panel) in step with whatever text box
     // is selected — this fires on every selection change for both moodboard
     // elements and page annotations.
@@ -30601,11 +32085,27 @@ function _dsAddPieceText(desc, kind) {
     if (typeof scheduleAutosave === 'function') scheduleAutosave();
     _dsSelectAnnot(key, list.length - 1); _dsRenderRail();
 }
-function _dsPieceTextInto(t, desc) {
+// compact (21.06): one labelled row inside a panel group, the placeholder sentence on its ?.
+function _dsPieceTextInto(t, desc, compact) {
     const rows = _pieceTextRows(desc);
     if (!rows.length || !_deckPageKey(desc)) return;
-    const body = _dsSection(t, 'Text boxes', 'piecetext', true,
-        'Notes and the artist and title are not printed in the spec. Add either one as a text box, then move it next to the piece or wherever it reads best on the page and edit the words there. The text is copied from the item when you add it. A blank field comes in as placeholder wording, which preflight flags until you replace or delete it.');
+    const _help = 'Notes and the artist and title are not printed in the spec. Add either one as a text box, then move it next to the piece or wherever it reads best on the page and edit the words there. The text is copied from the item when you add it. A blank field comes in as placeholder wording, which preflight flags until you replace or delete it.';
+    let body;
+    if (compact) {
+        body = document.createElement('div'); body.className = 'ds-text-row';
+        const l = document.createElement('div'); l.className = 'ds-text-row-l';
+        l.appendChild(document.createTextNode('Add text box'));
+        const _n0 = !rows.some(r => String(r.notes || '').trim()), _c0 = !rows.some(r => String(r.artworkTitle || '').trim() || String(r.artist || '').trim());
+        l.appendChild(_dsHelpDot(_help + ((_n0 || _c0) ? ' ' + ((_n0 && _c0) ? 'This item has no notes, title or artist yet, so both start as placeholders.' : _n0 ? 'This item has no notes yet.' : 'This item has no title or artist yet.') : '')));
+        body.appendChild(l);
+        t.appendChild(body);
+    } else {
+        // THE PLACEHOLDER SENTENCE RIDES THE ? HERE TOO (21.22), as it does in the compact row:
+        // two lines of it under the buttons were what kept a catalogue spec panel scrolling.
+        const _n1 = !rows.some(r => String(r.notes || '').trim()), _c1 = !rows.some(r => String(r.artworkTitle || '').trim() || String(r.artist || '').trim());
+        body = _dsSection(t, 'Text boxes', 'piecetext', true, _help + ((_n1 || _c1) ? ' ' + ((_n1 && _c1) ? 'No notes, title or artist on this item yet: both boxes start as placeholders.'
+            : _n1 ? 'No notes on this item yet: the note starts as a placeholder.' : 'No title or artist on this item yet: that box starts as a placeholder.') : ''));
+    }
     const row = document.createElement('div');
     row.style.cssText = 'display:flex; gap:6px;';
     [['note', '+ Item note', 'The item’s Notes as a text box on this page'],
@@ -30618,16 +32118,6 @@ function _dsPieceTextInto(t, desc) {
         row.appendChild(b);
     });
     body.appendChild(row);
-    const noNote = !rows.some(r => String(r.notes || '').trim());
-    const noCredit = !rows.some(r => String(r.artworkTitle || '').trim() || String(r.artist || '').trim());
-    if (noNote || noCredit) {
-        const n = document.createElement('div');
-        n.style.cssText = 'font-size:var(--fs-60); color:var(--text-muted); line-height:1.4; margin-top:6px;';
-        n.textContent = (noNote && noCredit) ? 'No notes, title or artist on this item yet: both boxes start as placeholders.'
-            : noNote ? 'No notes on this item yet: the note starts as a placeholder.'
-            : 'No title or artist on this item yet: that box starts as a placeholder.';
-        body.appendChild(n);
-    }
 }
 function _dsAddTextSmart() { if (_dsCurrentEditablePage()) { try { addMoodboardText(); } catch (e) {} } else { _dsAddTextBox(); } }
 function _dsAddImageSmart() { if (_dsCurrentEditablePage()) { const fi = document.getElementById('moodboardFile'); if (fi) fi.click(); } else { _dsAddImageBox(); } }
@@ -31603,6 +33093,7 @@ function _dsTypeDefaultsInto(host) {
     sfWrap.appendChild(sfSel);
     host.appendChild(sfWrap);
     // The note is on the heading's tooltip; see lbl above.
+    try { _wbNumberSettings(); } catch (e) {}
 }
 // Leading (line spacing) nudge for the selected text — works on both page
 // annotations and template text boxes. Steps in 1pt (at the 540pt page scale);
@@ -33235,7 +34726,7 @@ function _deckSpecTpl(desc) {
 }
 async function _drawDeckSpecPage(doc, desc, env) {
     const logos = env.logos || {}, meta = env.meta || {}, pn = env.pageNum || 1;
-    const ctx = { PW: env.PW, PH: env.PH, M: env.M, swatch: !!env.swatch, members: desc.members };
+    const ctx = { PW: env.PW, PH: env.PH, M: env.M, swatch: !!env.swatch, sample: env.sample || null, members: desc.members };
     // THE PAGE'S OWN KEY RIDES ON THE WALL IT DRAWS (19.75). An Install-guide page passed the
     // bare wall, so the renderer looked its settings up under 'ig:<name>' while the panel
     // wrote them under the page's _ovKey ('elev:<n>'): This page only did nothing at all on
@@ -33372,15 +34863,21 @@ async function renderSpecPageCanvas(desc, onProgress, scale, bg) {
     const meta = _deckFooterMeta();
     // Per-page theme for spec pages too: background + ink flip + footer mode.
     try { const _tk = _deckPageKey(desc); _curPageKey = _tk; _curFooter = _resolveFooter(_tk); await _pageThemeBake(_tk); _pageThemeAutoApply(rec, _tk, PW, PH); } catch (e) {}
-    if (!desc._tplSwatch) { _specArtRectsReset(); _specPlanRectsBegin(rec, _deckPageKey(desc)); }
+    if (!desc._tplSwatch) _specPlanRectsBegin(rec, _deckPageKey(desc));   // the art rects ride the doc too (21.05)
     if (onProgress) onProgress(12);
     // Template-card mode rides on env.swatch, not a module flag — see SPEC_TPL_DEMO_SALON.
     // The page itself goes through the ONE dispatch the PDF export uses.
-    const drawn = await _drawDeckSpecPage(rec, desc, { logos: logos, meta: meta, pageNum: _deckPageNumFor(desc), PW: PW, PH: PH, M: M, swatch: !!desc._tplSwatch });
+    const drawn = await _drawDeckSpecPage(rec, desc, { logos: logos, meta: meta, pageNum: _deckPageNumFor(desc), PW: PW, PH: PH, M: M, swatch: !!desc._tplSwatch, sample: (desc._tplSwatch && desc._wbSample) || null });
     if (!drawn) return null;   // unsupported → keep the live preview
     _specPlanRectsCommit(rec);
     if (onProgress) onProgress(40);
-    return await rec.render(scale || _previewScale('center'), onProgress);
+    const _cv = await rec.render(scale || _previewScale('center'), onProgress);
+    // THE PICTURE CARRIES ITS OWN RECTS (21.06). Whatever is on screen reads where ITS parts are
+    // from the render that drew it (_dsPageRects), never from a shared map another render of the
+    // same page may have written since: a stray render filed a different layout under the key and
+    // the outlines and hover buttons sat on the wrong part of the page.
+    if (_cv && !desc._tplSwatch) { try { _cv._rects = { plan: rec._planRects || [], art: rec._artRects || [], slot: rec._slotRects || [] }; } catch (e) {} }
+    return _cv;
 }
 function _previewQuality() {
     const q = (editorialContent && editorialContent.previewQuality) || 'medium';
@@ -34471,10 +35968,12 @@ async function _dsBuildPage(silent) {
     }
     const setPct = (p) => { if (silent) return; const b = document.getElementById('dsBuildBar'); const t = document.getElementById('dsBuildPct'); if (b) b.style.width = Math.max(0, Math.min(100, p)) + '%'; if (t) t.textContent = Math.round(Math.max(0, Math.min(100, p))) + '%'; };
     setPct(5);
-    let ok = false, url = null;
+    // cv lives OUTSIDE the try: the cache line below reads its rects after the block
+    // closes (21.07; a block-scoped cv threw on every non-spec build).
+    let ok = false, url = null, cv = null;
     try {
         _igBeginRender();
-        const cv = await renderDeckPageCanvas(desc, setPct);
+        cv = await renderDeckPageCanvas(desc, setPct);
         if (cv) { url = cv.toDataURL('image/jpeg', 0.92); ok = true; }
     } catch (e) { console.error('build failed', e); }
     if (ov && ov.parentElement) ov.parentElement.removeChild(ov);
@@ -34483,7 +35982,7 @@ async function _dsBuildPage(silent) {
         // if it came out complete: this path IS allowed to capture, so it normally
         // does, but a capture that fails (the measure tool mid-use, say) would
         // otherwise pin the placeholder here too.
-        if (_igRenderWasComplete()) { _dsBuilt[_deckPageKey(desc)] = url; _dsBuiltGen[_deckPageKey(desc)] = _dsEditGen; }
+        if (_igRenderWasComplete()) { _dsBuilt[_deckPageKey(desc)] = url; _dsBuiltGen[_deckPageKey(desc)] = _dsEditGen; _dsBuiltRects[_deckPageKey(desc)] = (cv && cv._rects) || null; }
         if (!silent) { try { _dsRenderCenter(); } catch (e) {} }
         // If this page's rail thumbnail rendered before any capture existed it used
         // to cache an incomplete result permanently, and this re-render was the only
@@ -34500,7 +35999,6 @@ async function _dsBuildPage(silent) {
     // elevation this page needed is in the capture cache.
     if (_railWasBusy) { try { _dsBuildAllThumbs(); } catch (e) {} }
 }
-function _dsClearBuilt(key, queue) { if (key && _dsBuilt[key]) { const desc = _dsPages[_dsIndex]; const isCur = desc && _deckPageKey(desc) === key; delete _dsBuilt[key]; _dsRenderCenter(); _dsSyncBuildBtn(); if (queue && isCur) _dsQueuePreview(); } }
 function _dsManualSection(desc) {
     const wrap = document.createElement('div');
     wrap.style.cssText = 'margin-top:12px; padding-top:10px; border-top:1px dashed var(--border-color);';
@@ -34526,7 +36024,7 @@ function _dsManualSection(desc) {
         });
         wrap.appendChild(chips);
         const lr = document.createElement('div'); lr.style.cssText = 'display:flex; gap:6px; margin-bottom:8px;';
-        const mkL = (label, val) => { const b = document.createElement('button'); const active = (group.layout || 'setRow') === val; b.textContent = label; b.style.cssText = 'flex:1; font-size:var(--fs-60); padding:5px 3px; border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (active ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (active ? 'var(--ui-active)' : 'transparent') + '; color:' + (active ? '#fff' : 'var(--text-main)') + ';'; if (!active) b.onclick = () => { group.layout = val; commit(); }; return b; };
+        const mkL = (label, val) => { const b = document.createElement('button'); const active = (group.layout || 'setRow') === val; b.textContent = label; b.style.cssText = 'flex:1; font-size:var(--fs-60); padding:5px 3px; border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (active ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (active ? 'var(--ui-active)' : 'transparent') + '; color:' + (active ? 'var(--on-accent)' : 'var(--text-main)') + ';'; if (!active) b.onclick = () => { group.layout = val; commit(); }; return b; };
         lr.appendChild(mkL('Side by side', 'setRow')); lr.appendChild(mkL('Stacked', 'setRight'));
         wrap.appendChild(lr);
     }
@@ -34538,7 +36036,7 @@ function _dsManualSection(desc) {
     const ph = document.createElement('option'); ph.value = ''; ph.textContent = avail.length ? (group ? 'Add another piece…' : 'Pair with a piece…') : 'No other pieces available'; sel.appendChild(ph);
     avail.forEach(id => { const o = document.createElement('option'); o.value = id; o.textContent = id; sel.appendChild(o); });
     const add = document.createElement('button'); add.textContent = 'Add'; add.disabled = !avail.length;
-    add.style.cssText = 'font-size:var(--fs-65); font-weight:700; padding:5px 14px; border-radius:var(--r-4); cursor:pointer; border:1px solid var(--ui-active); background:var(--ui-active); color:#fff;' + (avail.length ? '' : ' opacity:0.4; cursor:default;');
+    add.style.cssText = 'font-size:var(--fs-65); font-weight:700; padding:5px 14px; border-radius:var(--r-4); cursor:pointer; border:1px solid var(--ui-active); background:var(--ui-active); color:var(--on-accent);' + (avail.length ? '' : ' opacity:0.4; cursor:default;');
     add.onclick = () => { const id = sel.value; if (!id) return; if (group) group.members.push(id); else gs.push({ id: 'mg_' + Date.now().toString(36), members: [curId, id], layout: 'setRow' }); commit(); };
     row.appendChild(sel); row.appendChild(add); wrap.appendChild(row);
 
@@ -34579,7 +36077,7 @@ function _dsPickMockupPiece(a) {
     card.appendChild(sel);
     const row = document.createElement('div'); row.style.cssText = 'display:flex; gap:8px; justify-content:flex-end;';
     const cancel = document.createElement('button'); cancel.textContent = 'Cancel'; cancel.style.cssText = 'font-size:var(--fs-70); padding:6px 12px; border-radius:var(--r-4); cursor:pointer; border:1px solid var(--border-color); background:transparent; color:var(--text-main);'; cancel.onclick = () => ov.remove();
-    const ok = document.createElement('button'); ok.textContent = 'Use'; ok.style.cssText = 'font-size:var(--fs-70); font-weight:700; padding:6px 14px; border-radius:var(--r-4); cursor:pointer; border:1px solid var(--ui-active); background:var(--ui-active); color:#fff;';
+    const ok = document.createElement('button'); ok.textContent = 'Use'; ok.style.cssText = 'font-size:var(--fs-70); font-weight:700; padding:6px 14px; border-radius:var(--r-4); cursor:pointer; border:1px solid var(--ui-active); background:var(--ui-active); color:var(--on-accent);';
     ok.onclick = () => { a.pieceId = sel.value; a.aspect = null; if (typeof scheduleAutosave === 'function') scheduleAutosave(); if (a.pieceId) _mockupEnsure(a.pieceId).then(() => _dsRenderCenter()); _dsRenderCenter(); ov.remove(); };
     row.appendChild(cancel); row.appendChild(ok); card.appendChild(row);
     cancel.setAttribute('data-modal-close', '');
@@ -34789,10 +36287,58 @@ function _dsCenterPlaceholder(desc, key) {
 // .active before it calls openDeckStudio. A guard here would also make the
 // function a no-op under jsdom, where clientWidth is always 0 — which would
 // blind every test that asserts on what it renders.
+let _dsCenterPrevPic = null;   // {key, el}: the picture the centre showed before this redraw
+const _dsBuiltRects = {};      // pageKey -> the rects of the render _dsBuilt holds (21.06)
+// Where the parts of the page ON SCREEN are: its own render's rects, else the shared maps.
+function _dsPageRects(page, desc, kind) {
+    const own = page && page._rects;
+    if (own && Array.isArray(own[kind])) return own[kind];
+    const key = desc ? _deckPageKey(desc) : (page && page.getAttribute && page.getAttribute('data-ds-key'));
+    const m = kind === 'plan' ? _specPlanRects : kind === 'art' ? _specArtRects : _specSlotRects;
+    return (key && m[key]) || [];
+}
+// NO BLANK BEAT WHEN A PAGE REDRAWS (21.05). "changing anything seems to do this big flash on
+// screen" (Jordan). One edit rebuilds the centre two or three times, and each rebuild made a NEW
+// <img> from the built data URL. A new image paints nothing until it decodes, so the page went
+// white for a frame or more every time (headless Chrome decodes synchronously, which is why no
+// screenshot caught it). Same picture: the one on screen is moved, never re-made. A new picture
+// goes on top of the old, and the old leaves once the new one has decoded.
+function _dsBuiltPicInto(page, src, prev) {
+    const css = 'position:absolute; inset:0; width:100%; height:100%;';
+    if (prev && prev.tagName === 'IMG' && prev.getAttribute('src') === src) {
+        prev.removeAttribute('data-ds-held'); prev.style.cssText = css;
+        page.appendChild(prev);
+        return prev;
+    }
+    const bi = document.createElement('img'); bi.style.cssText = css; bi.src = src;
+    if (prev && (prev.tagName === 'CANVAS' || (prev.tagName === 'IMG' && prev.complete))) {
+        prev.style.cssText = css; prev.setAttribute('data-ds-held', '1');
+        page.appendChild(prev);
+        page.appendChild(bi);
+        let gone = false;
+        const drop = () => { if (gone) return; gone = true; if (prev.parentNode === page) prev.remove(); };
+        try { if (typeof bi.decode === 'function') bi.decode().then(drop, drop); else bi.onload = drop; } catch (e) { drop(); }
+        setTimeout(drop, 2000);
+        return bi;
+    }
+    page.appendChild(bi);
+    return bi;
+}
 function _dsRenderCenter() {
     try { _dsDockSync(); } catch (e) {}
     try { _phoneDeckBarSync(); } catch (e) {}
     const c = document.getElementById('dsCenter'); if (!c) return;
+    // NO FLASH WHILE A PAGE UPDATES (21.00). The picture on screen now, kept for the redraw
+    // of the SAME page: it stays up until the new render is ready, instead of the HTML mock,
+    // a stretched rail thumbnail or the "Updating..." placeholder showing for a beat.
+    try {
+        const _pp = c.querySelector(':scope > [data-ds-key]');
+        // The newest DECODED picture: a page mid-swap holds the old one under the new (21.05).
+        const _imgs = _pp ? Array.from(_pp.querySelectorAll(':scope > img')) : [];
+        const _ready = _imgs.filter(im => im.complete && im.naturalWidth > 0);
+        const _pic = _pp && ((_ready.length ? _ready[_ready.length - 1] : _imgs[0]) || _pp.querySelector('.ds-closeup-pic > canvas, .ds-closeup-pic > img'));
+        _dsCenterPrevPic = (_pic && (_pic.tagName === 'CANVAS' || _pic.src)) ? { key: _pp.getAttribute('data-ds-key'), el: _pic } : null;
+    } catch (e) { _dsCenterPrevPic = null; }
     c.innerHTML = '';
     _dsWireBgDrop(c);
     if (_dsInTemplateLibraryMode && !_dsTemplateEditSession) {
@@ -34845,6 +36391,7 @@ function _dsRenderCenter() {
     const page = document.createElement('div');
     page.style.cssText = 'position:relative; width:' + Math.round(w) + 'px; height:' + Math.round(hh) + 'px; background:#fff; box-shadow:0 8px 30px rgba(0,0,0,0.35); border-radius:var(--r-2); overflow:hidden;';
     const _pk = _deckPageKey(desc);
+    page.setAttribute('data-ds-key', _pk);
     // Themed pages show their background in the live center too.
     try { const _tc2 = _dsPageThemeCss(_pk); if (_tc2) { page.style.cssText += _tc2.css; if (_tc2.dark) page.dataset.darkTheme = '1'; } } catch (e) {}
     // Clicking empty page space deselects whatever annotation is selected
@@ -34861,8 +36408,9 @@ function _dsRenderCenter() {
         // An element, not HTML text: this is the full-size render, megabytes of data URL
         // through the HTML parser on every centre redraw (19.56).
         page.innerHTML = '';
-        { const _bi = document.createElement('img'); _bi.style.cssText = 'position:absolute; inset:0; width:100%; height:100%;'; _bi.src = _builtSrc; page.appendChild(_bi); }
-        _dsPlanBacklinks(page, desc);
+        _dsBuiltPicInto(page, _builtSrc, (_dsCenterPrevPic && _dsCenterPrevPic.key === _pk) ? _dsCenterPrevPic.el : null);
+        page._rects = _dsBuiltRects[_pk] || null;
+        _dsWireSpecArtDrop(page, desc);   // the art takes a drop, and its hover buttons (21.05), on a built page too
         _dsAddStamp(page, Math.round(w), Math.round(hh), desc);
         _dsAddGuides(page, Math.round(w), Math.round(hh));
         _dsTitleHandles(page, desc, Math.round(w), Math.round(hh));
@@ -34973,7 +36521,13 @@ function _dsRenderCenter() {
                 // show it stretched to fill the center IMMEDIATELY (like a responsive
                 // low-res placeholder), so the center never sits blank/updating slowly
                 // behind the rail \u2014 the sharp render swaps in the moment it's ready.
-                try {
+                const _prev = (_dsCenterPrevPic && _dsCenterPrevPic.key === _pk) ? _dsCenterPrevPic.el : null;
+                if (_prev) {
+                    _prev.style.cssText = 'position:absolute; inset:0; width:100%; height:100%;';
+                    _prev.setAttribute('data-ds-held', '1');
+                    specBase.appendChild(_prev);
+                }
+                if (!_prev) try {
                     const _ck = _dsThumbCacheKey(desc);
                     if (_dsThumbCache[_ck]) {
                         const ph = document.createElement('img');
@@ -35009,12 +36563,17 @@ function _dsRenderCenter() {
                     // with the current edit generation so it counted as fresh, is what
                     // pinned breaker previews on "Hit Build" until something unrelated
                     // made them stale again.
-                    if (_igRenderWasComplete()) {
-                        try { _dsBuilt[_deckPageKey(desc)] = cv2.toDataURL('image/jpeg', 0.92); _dsBuiltGen[_deckPageKey(desc)] = _dsEditGen; } catch (e) {}
+                    const _done = _igRenderWasComplete();
+                    if (_done) {
+                        try { _dsBuilt[_deckPageKey(desc)] = cv2.toDataURL('image/jpeg', 0.92); _dsBuiltGen[_deckPageKey(desc)] = _dsEditGen; _dsBuiltRects[_deckPageKey(desc)] = cv2._rects || null; } catch (e) {}
                     }
                     if (tok !== _dsTlRenderTok || !specBase.isConnected) return;
+                    // Incomplete (its elevation is still being captured) while the page build
+                    // is queued: keep the picture that is up; the build swaps the real one in.
+                    if (!_done && specBase.firstChild && (_dsPreviewQueued || _dsPreviewTimer || _elevPrimeActive)) { specBase.dataset.dsPending = '1'; return; }
                     cv2.style.cssText = 'position:absolute; inset:0; width:100%; height:100%;';
                     specBase.innerHTML = ''; specBase.appendChild(cv2);
+                    page._rects = cv2._rects || null;
                     _dsPlanBacklinks(page, desc);
                     _dsRequestThumbnailSync();   // re-mirror the real render into the selected rail cell (18.68)
                 }).catch(() => { _igNoCapture = _prevNoCap; delete specBase.dataset.dsPending; });
@@ -35042,7 +36601,7 @@ function _dsRenderCenter() {
 // uses, so the wall, the dashboard, undo and the "image already used" question all
 // follow. A mockup slot refuses it there, in the data, as it does everywhere else.
 function _dsSpecArtTarget(desc, page, clientX, clientY) {
-    const rects = _specArtRects[_deckPageKey(desc)] || [];
+    const rects = _dsPageRects(page, desc, 'art');
     const members = (desc.members && desc.members.length) ? desc.members : (desc.row ? [desc.row] : []);
     const b = page.getBoundingClientRect();
     if (!(b.width > 0)) return members.length === 1 ? members[0].id : null;
@@ -35059,21 +36618,27 @@ function _dsSpecArtTarget(desc, page, clientX, clientY) {
 // renderer itself, so it sits exactly on the drawn plan), outlined on hover with a label.
 // Inserted straight after the page image, so notes and title handles above it keep their
 // clicks; called again when an async render lands, since that is when the rects are new.
-function _dsPlanBacklinkEl(x, y, w, h, level, desc, elevId) {
+function _dsPlanBacklinkEl(x, y, w, h, level, desc, elevId, big) {
     const toWall = !!(elevId && desc);
     const lk = document.createElement('div');
-    lk.className = 'ds-plan-backlink _dsChrome';
-    lk.title = toWall ? 'Open this wall in Elevations' : 'Open the floorplan';
+    lk.className = 'ds-plan-backlink _dsChrome' + (big ? ' ds-wall-edit' : '');
+    lk.title = toWall ? (big ? 'Double-click to edit this elevation here' : 'Edit this elevation') : 'Open the floorplan';
     lk.setAttribute('role', 'button'); lk.setAttribute('tabindex', '0'); lk.setAttribute('data-kbd-click', '');
     lk.style.cssText = 'position:absolute; left:' + (x / 936 * 100) + '%; top:' + (y / 540 * 100) + '%; width:' + (w / 936 * 100) + '%; height:' + (h / 540 * 100) + '%;';
     const tag = document.createElement('span');
     tag.className = 'ds-plan-backlink-tag';
-    tag.textContent = toWall ? 'Open elevation' : 'Open floorplan';
+    tag.textContent = toWall ? (big ? 'Double-click to edit this elevation' : 'Edit elevation') : 'Open floorplan';
     lk.appendChild(tag);
+    if (big) {
+        // The page's main drawing: clicks pass through (select, deselect, draw); only a
+        // double-click on an empty part of it opens the wall.
+        lk.ondblclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); _dsEditWallInPlace(desc, elevId, lk); };
+        return lk;
+    }
     lk.onmousedown = (ev) => { ev.stopPropagation(); };
     lk.onclick = (ev) => {
         ev.preventDefault(); ev.stopPropagation();
-        if (toWall && _dsJumpToWall(desc, elevId)) return;
+        if (toWall && _dsEditWallInPlace(desc, elevId, lk)) return;
         _dsJumpToFloorplan(level);
     };
     return lk;
@@ -35081,40 +36646,112 @@ function _dsPlanBacklinkEl(x, y, w, h, level, desc, elevId) {
 function _dsPlanBacklinks(page, desc) {
     if (!page || !desc) return;
     page.querySelectorAll(':scope > .ds-plan-backlink').forEach(n => n.remove());
-    const rects = _specPlanRects[_deckPageKey(desc)] || [];
+    const rects = _dsPageRects(page, desc, 'plan');
     const after = page.firstElementChild;
     rects.forEach(q => {
-        const lk = _dsPlanBacklinkEl(q.x, q.y, q.w, q.h, q.level, desc, q.kind === 'elev' ? q.elevId : null);
+        const lk = _dsPlanBacklinkEl(q.x, q.y, q.w, q.h, q.level, desc, q.kind === 'elev' ? q.elevId : null, !!q.big);
         page.insertBefore(lk, after ? after.nextSibling : null);
     });
+    try { _dsArtHotspots(page, desc); } catch (e) {}
+}
+// CHANGE IT WHERE YOU SEE IT (21.05). "allowing to click the frame on the page and change it vs it
+// going to the panel on the right ... change the image on the spec page by hovering over the image
+// or if it's missing you can drag an image into it" (Jordan). Each piece the renderer recorded
+// (_specArtRects) gets a hover layer: Change frame opens the frame library for that piece, Replace
+// image (Add image when there is none) picks a file. The layer itself lets the pointer through, so
+// close-up drags and annotation tools still work; only its two buttons take clicks. Lit by the
+// page's own mousemove and dragover, so dropping a file lights the piece it will land in.
+function _dsArtHotspots(page, desc) {
+    if (!page || !desc || desc.kind !== 'spec') return;
+    page.querySelectorAll(':scope > .ds-art-hot').forEach(n => n.remove());
+    const rects = _dsPageRects(page, desc, 'art');
+    rects.forEach(q => {
+        const row = (dashProjectData || []).find(r => r && r.id === q.id);
+        if (!row) return;
+        const hot = document.createElement('div');
+        hot.className = 'ds-art-hot _dsChrome' + (row.artworkUrl ? '' : ' empty');
+        hot.setAttribute('data-art-id', row.id);
+        hot.style.cssText = 'left:' + (q.x / 936 * 100) + '%; top:' + (q.y / 540 * 100) + '%; width:' + (q.w / 936 * 100) + '%; height:' + (q.h / 540 * 100) + '%;';
+        const bar = document.createElement('div'); bar.className = 'ds-art-hot-bar';
+        const btn = (txt, act, title, fn) => {
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'ds-art-hot-btn';
+            b.textContent = txt; b.title = title; b.setAttribute('data-art-act', act);
+            b.onmousedown = (e) => e.stopPropagation();
+            b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
+            bar.appendChild(b);
+        };
+        if (!_isFlatGraphic(row.product) && !_isSourcedObject(row.product)) {
+            btn('Change frame', 'frame', 'Pick a moulding from the frame library for ' + row.id, () => {
+                const idx = _pieceRowIndex(row); if (idx < 0) return;
+                try { selectDashRow(idx); } catch (e) {}
+                openFrameBrowser();
+            });
+        }
+        if (_catRowTakesArt(row)) {
+            btn(row.artworkUrl ? 'Replace image' : 'Add image', 'image', 'Choose an image file for ' + row.id + ', or drop one here', () => {
+                const pick = document.createElement('input'); pick.type = 'file'; pick.accept = 'image/*';
+                pick.onchange = () => { const f = pick.files && pick.files[0]; if (f) _dsPlaceArtFile(desc, row.id, f); };
+                pick.click();
+            });
+            if (!row.artworkUrl) { const h = document.createElement('div'); h.className = 'ds-art-hot-hint'; h.textContent = 'Drop an image here'; hot.appendChild(h); }
+        }
+        if (!bar.childNodes.length) return;
+        hot.appendChild(bar);
+        page.appendChild(hot);
+    });
+    if (page._artHotWired) return;
+    page._artHotWired = true;
+    page.addEventListener('mousemove', (e) => _dsArtHotLight(page, e.clientX, e.clientY));
+    page.addEventListener('mouseleave', () => _dsArtHotLight(page, null, null));
+}
+function _dsArtHotLight(page, cx, cy) {
+    const b = page.getBoundingClientRect();
+    page.querySelectorAll(':scope > .ds-art-hot').forEach(h => {
+        let on = false;
+        if (cx != null && b.width > 0) {
+            const r = h.getBoundingClientRect();
+            on = cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+        }
+        h.classList.toggle('hot', on);
+    });
+}
+// An image file into one piece on a spec page: the same path a drop on the elevation takes, so
+// the wall, the dashboard, undo and the "image already used" question all follow.
+function _dsPlaceArtFile(desc, id, f) {
+    const idx = dashProjectData.findIndex(r => r && r.id === id);
+    if (idx < 0 || !f) return;
+    processArtworkFile(f, (dataUrl, baseName, w, h) => {
+        applyArtworkToRowIndex(idx, dataUrl, baseName, w, h);
+        if (typeof renderDashTable === 'function') renderDashTable();
+        try { _dsPriorityRerender(desc); } catch (err) {}
+        _dsRefresh(); _dsRenderCenter();
+        _toast('Image placed in ' + id, baseName || '');
+    }, { max: _artMaxFor(dashProjectData[idx]) });
 }
 function _dsWireSpecArtDrop(page, desc) {
     _dsPlanBacklinks(page, desc);   // the plan thumbnail is a button back to the floorplan
+    if (page._artDropWired) return;
+    page._artDropWired = true;
     const hasFile = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0;
     page.addEventListener('dragover', (e) => {
         if (!hasFile(e)) return;
         e.preventDefault();
         page.classList.toggle('ds-art-drop', !!_dsSpecArtTarget(desc, page, e.clientX, e.clientY));
+        _dsArtHotLight(page, e.clientX, e.clientY);
     });
-    page.addEventListener('dragleave', () => page.classList.remove('ds-art-drop'));
+    page.addEventListener('dragleave', () => { page.classList.remove('ds-art-drop'); _dsArtHotLight(page, null, null); });
     page.addEventListener('drop', (e) => {
         if (!hasFile(e)) return;
         e.preventDefault(); e.stopPropagation();
         page.classList.remove('ds-art-drop');
         const f = Array.from(e.dataTransfer.files || []).find(ff => /^image\//.test(ff.type || '') || /\.(jpe?g|png|webp|gif|tiff?)$/i.test(ff.name || ''));
         if (!f) return;
+        _dsArtHotLight(page, null, null);
         const id = _dsSpecArtTarget(desc, page, e.clientX, e.clientY);
         if (!id) { _toast('Drop it on a frame', 'This page has several pieces; drop the image onto the one it belongs in.'); return; }
-        const idx = dashProjectData.findIndex(r => r && r.id === id);
-        if (idx < 0) return;
+        if (dashProjectData.findIndex(r => r && r.id === id) < 0) return;
         _linkNoteDrop(e);   // 19.74
-        processArtworkFile(f, (dataUrl, baseName, w, h) => {
-            applyArtworkToRowIndex(idx, dataUrl, baseName, w, h);
-            if (typeof renderDashTable === 'function') renderDashTable();
-            try { _dsPriorityRerender(desc); } catch (err) {}
-            _dsRefresh(); _dsRenderCenter();
-            _toast('Image placed in ' + id, baseName || '');
-        }, { max: _artMaxFor(dashProjectData[idx]) });
+        _dsPlaceArtFile(desc, id, f);
     });
 }
 // — Interactive floorplan in the studio center (click to place, drag, dbl-click remove) —
@@ -35989,8 +37626,13 @@ function _dsDeckFooterInto(host) {
     lbl.title = 'Per-page ink colour and hide toggles are on the Pages tab.';
     lbl.style.cssText = 'font-size:var(--fs-60); font-weight:700; letter-spacing:0.4px; color:var(--text-muted); margin-bottom:6px; cursor:help;';
     host.appendChild(lbl);
+    // Three parts (studio logo, client logo, copyright), each in its own cell: stacked in a
+    // narrow column, side by side under the workbench (.wb-foot .ds-foot-cells).
+    const cells = document.createElement('div'); cells.className = 'ds-foot-cells'; host.appendChild(cells);
+    let tgt = cells;
+    const cell = () => { tgt = document.createElement('div'); tgt.className = 'ds-foot-cell'; cells.appendChild(tgt); return tgt; };
     const save = () => { if (typeof scheduleAutosave === 'function') scheduleAutosave(); try { _dsDeckFooterInto(host); } catch (e) {} try { _dsRenderCenter(); } catch (e) {} try { _dsRenderTools(); } catch (e) {} };
-    const sub2 = (txt) => { const d = document.createElement('div'); d.textContent = txt; d.style.cssText = 'font-size:var(--fs-60); color:var(--text-muted); margin:8px 0 4px;'; host.appendChild(d); return d; };
+    const sub2 = (txt) => { const d = document.createElement('div'); d.textContent = txt; d.style.cssText = 'font-size:var(--fs-60); color:var(--text-muted); margin:8px 0 4px;'; tgt.appendChild(d); return d; };
     // One uploader, used for both logos: the only differences are which key it writes
     // and what the empty state says.
     const logoRow = (label, getter, setter, emptyLabel, tip) => {
@@ -36031,12 +37673,14 @@ function _dsDeckFooterInto(host) {
             rm.onclick = () => { setter(null); save(); };
             r.appendChild(rm);
         }
-        host.appendChild(r);
+        tgt.appendChild(r);
     };
+    cell();
     logoRow('Studio logo (right side)', _footerBrandLogo,
         (v) => { editorialContent.footerBrandLogo = v; },
         'Replace Farmboy logo\u2026',
         'Use a different mark on every page. Remove it to go back to the Farmboy wordmark. A one-colour SVG prints sharpest.');
+    cell();
     logoRow('Client logo (left side)', () => (editorialContent.footerClientLogo && editorialContent.footerClientLogo.dataUrl) ? editorialContent.footerClientLogo : null,
         (v) => { editorialContent.footerClientLogo = v; },
         'Upload client logo\u2026',
@@ -36065,8 +37709,9 @@ function _dsDeckFooterInto(host) {
             };
             r.appendChild(b);
         });
-        host.appendChild(r);
+        tgt.appendChild(r);
     }
+    cell();
     sub2('Copyright line');
     // PREFILLED with the line that will actually print, not left empty behind a
     // placeholder. Editing this is almost always 'keep the \u00a9 and the shape, change the
@@ -36086,14 +37731,14 @@ function _dsDeckFooterInto(host) {
         save();
     };
     cin.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); cin.onchange(); } };
-    host.appendChild(cin);
+    tgt.appendChild(cin);
     if (((editorialContent.footerCopyright || '') + '').trim()) {
         const rst = document.createElement('button'); rst.className = 'action-btn btn-secondary';
         rst.textContent = 'Reset to studio line';
         rst.title = 'Back to \u201C' + _dflt + '\u201D, with the year kept live';
         rst.style.cssText = 'width:100%; height:22px; font-size:var(--fs-55); margin-top:4px;';
         rst.onclick = () => { editorialContent.footerCopyright = ''; save(); };
-        host.appendChild(rst);
+        tgt.appendChild(rst);
     }
     // The note is on the heading's tooltip; see lbl above.
     // Deck-wide, and now on the deck-wide tab: writes the SELECTED page's footer
@@ -36110,7 +37755,7 @@ function _dsDeckFooterInto(host) {
         if (typeof _dsRenderCenter === 'function') _dsRenderCenter();
         _toast && _toast('Footer applied', 'These footer settings are now the deck default. Per-page overrides still win where set.');
     };
-    host.appendChild(deckBtn);
+    tgt.appendChild(deckBtn);    try { _wbNumberSettings(); } catch (e) {}
 }
 // Theme, background and footer for the open page, in one section, built ONCE ahead of
 // the kind-specific branches — the same rule _dsPlaceRelativeInto follows, and for the
@@ -36165,7 +37810,7 @@ function _dsPageChromeControls(t, desc) {
         [['auto', 'Auto'], ['dark', 'Dark text'], ['light', 'Light text']].forEach(o => {
             const on = (curVal || 'auto') === o[0];
             const b = document.createElement('button'); b.textContent = o[1]; b.className = 'action-btn btn-secondary';
-            b.style.cssText = 'flex:1; height:24px; padding:0; font-size:var(--fs-55); ' + (on ? 'background:var(--ui-active); color:#fff;' : '');
+            b.style.cssText = 'flex:1; height:24px; padding:0; font-size:var(--fs-55); ' + (on ? 'background:var(--ui-active); color:var(--on-accent);' : '');
             b.title = hint(o[0]);
             b.onclick = () => set(key2, o[0]); seg.appendChild(b);
         });
@@ -36445,7 +38090,7 @@ function _dsFillDockedStyles(wrap, cols) {
         const b = document.createElement('button'); b.textContent = l;
         const on = _styleInkMode() === v;
         b.title = v === 'auto' ? 'Follow the page theme (dark text on light pages, light on dark)' : 'Always use ' + l.toLowerCase() + ' ink for black/white styles';
-        b.style.cssText = 'flex:1; height:20px; padding:0 4px; font-size:var(--fs-55); border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (on ? 'var(--ui-active)' : 'var(--bg-input)') + '; color:' + (on ? '#fff' : 'var(--text-main)') + ';';
+        b.style.cssText = 'flex:1; height:20px; padding:0 4px; font-size:var(--fs-55); border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (on ? 'var(--ui-active)' : 'var(--bg-input)') + '; color:' + (on ? 'var(--on-accent)' : 'var(--text-main)') + ';';
         b.onclick = () => { editorialContent.styleInkMode = v; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRefreshDockedStyles(); };
         inkRow.appendChild(b);
     });
@@ -36806,7 +38451,6 @@ function _fpSketchDrop(lvl, x, y) {
     delete r._fpSketchNew;
     _fpSetPin(r, lvl, x, y);
     if (typeof renderDashTable === 'function') renderDashTable();
-    if (typeof populateDashPushSelector === 'function') populateDashPushSelector();
     if (typeof pushHistory === 'function') pushHistory();
     if (typeof scheduleAutosave === 'function') scheduleAutosave();
     return r.id;
@@ -37038,7 +38682,6 @@ function _fpAddCodes(catKey, n, opts) {
     // entry at the end, so the whole thing is one Ctrl+Z.
     if (opts && opts.quiet) return code;
     if (typeof renderDashTable === 'function') renderDashTable();
-    if (typeof populateDashPushSelector === 'function') populateDashPushSelector();
     if (typeof pushHistory === 'function') pushHistory();
     if (typeof scheduleAutosave === 'function') scheduleAutosave();
     return code;
@@ -37518,7 +39161,6 @@ function _fpApplyFrameSetNow(key, rows0, n, presetKey) {
     _codesSettle();
     recalculateDashboardQuantities();
     if (typeof renderDashTable === 'function') renderDashTable();
-    if (typeof populateDashPushSelector === 'function') populateDashPushSelector();
     if (typeof pushHistory === 'function') pushHistory();
     if (_kept) _artBinToast(_kept);
     if (typeof scheduleAutosave === 'function') scheduleAutosave();
@@ -37647,10 +39289,36 @@ function _placementMint(catKey, setValue, hang, ctx) {
     _placementDone(wall);
     return { code: code, wall: wall };
 }
+// A FLAT GRAPHIC'S OWN WALL (moved here from Push to Wall in 21.15). A wallcovering is a wall,
+// 1:1, in a way framed art never is: the wall is named after the piece, set to EGD mode, sized
+// from the graphic (plus the baseboard, since the graphic sits above it; a wall exactly the
+// graphic's height would make fit-to-wall shrink the graphic, the wall driving the piece), and
+// the graphic is filled to it under the one auto-fit rule (_shouldAutoFitFlat: wallcovering on
+// an EGD wall, never window film). Adopts the untouched default wall like _fpMockSetOnWall.
+function _flatGraphicWall(row) {
+    const kE = unitFactor('in', elevUnit), f = unitFactor(dashUnit, elevUnit);
+    const gW = (parseFloat(row.extW) || 0) * f, gH = (parseFloat(row.extH) || 0) * f;
+    const fresh = { id: _elevNewId(), name: ((row.location || '').trim() || (row.id || '').trim() || 'Wallcovering'), frames: [],
+        wallW: gW > 0 ? gW : 185 * kE,
+        wallH: gH > 0 ? (gH + (parseFloat(getBaseboardHeight()) || 0)) : 108 * kE,
+        personPos: { x: -60 * kE }, groupDims: [], customLines: [], egdWall: true };
+    let wall;
+    const blank = (elevations || []).find(_elevPristine);
+    if (blank) { const keepId = _elevId(blank); Object.keys(blank).forEach(k => { delete blank[k]; }); Object.assign(blank, fresh, { id: keepId }); wall = blank; }
+    else { wall = fresh; elevations.push(wall); }
+    const fr = _elevFrameFromRow(row, f, 10, 10, getElevLetter(0));
+    wall.frames.push(fr);
+    if (_shouldAutoFitFlat(wall, fr)) fitFlatGraphicToWall(wall, fr);
+    try { recalculateDashboardQuantities(); } catch (e) {}
+    return wall;
+}
 // An existing code that is on no wall yet, hung on its own wall.
 function _placementHang(key) {
     const g = _placementList().find(x => x.key === key);
     if (!g || !g.rows.length) return null;
+    // 21.15: a wallcovering or window film IS its wall, so it gets the wall Push to Wall's
+    // "New elevation for this graphic" used to make (that button is gone).
+    if (g.rows.length === 1 && _isFlatGraphic(g.rows[0].product)) return _placementDone(_flatGraphicWall(g.rows[0]));
     const wall = _fpMockSetOnWall(key, g.rows, _placementLayout(g.rows));
     return _placementDone(wall);
 }
@@ -38843,7 +40511,6 @@ function _codesRefreshViews() {
     try { drawElevAll(); } catch (e) {}
     try { renderNavTabs(); } catch (e) {}
     try { renderDashTable(); } catch (e) {}
-    try { populateDashPushSelector(); } catch (e) {}
     try { recalculateDashboardQuantities(); } catch (e) {}
 }
 // ── PLACEMENTS THAT HANG AS ONE SET (19.44) ─────────────────────────────────
@@ -40722,6 +42389,20 @@ function _dsRenderTools() {
     sub2.style.cssText = 'font-size:var(--fs-70); color:var(--text-muted); margin-bottom:12px; text-transform:uppercase; letter-spacing:0.03em;';
     head.appendChild(sub2);
     t.appendChild(head);
+    // 21.06: the piece card is gone from Deck Studio ("I do not think we need the art spec in the
+    // right panel since it's labelled in the spec page"): the page prints its size and frame, and
+    // its frame and image change on the page (_dsArtHotspots). Everything else is one link away.
+    if (desc.kind === 'spec' && !desc._install && desc.row && !(desc.members && desc.members.length > 1)) {
+        const row0 = desc.row;
+        const lk = document.createElement('button'); lk.type = 'button'; lk.className = 'ig-ov-link ds-edit-items';
+        lk.textContent = 'Edit ' + (row0.id || 'piece') + ' in Items'; lk.setAttribute('data-piece-act', 'all');
+        lk.title = 'Size, mats, glass, hardware, title, artist and everything else for this piece. A button there brings you back.';
+        lk.onclick = () => _pieceOpenAll(row0, 'deck');
+        // On the SPEC line, right-aligned: one line, not a row of its own.
+        sub2.style.display = 'flex'; sub2.style.alignItems = 'center'; sub2.style.justifyContent = 'space-between';
+        lk.style.textTransform = 'none'; lk.style.letterSpacing = '0';
+        sub2.appendChild(lk);
+    }
     // WHERE THIS PAGE SITS, for any page that can be moved. Ahead of every kind-specific
     // branch below, because several of them return early and this belongs to all of them.
     // Self-hiding, so a generated page shows nothing rather than a control that refuses.
@@ -40770,80 +42451,14 @@ function _dsRenderTools() {
         head.className = 'ds-tools-sticky';
         head.style.cssText = 'position:sticky; top:0; z-index:3; background:' + ((_toolsBg && _toolsBg !== 'rgba(0, 0, 0, 0)') ? _toolsBg : 'var(--bg-panel,#1d1d20)') + '; padding-bottom:10px; margin-bottom:8px; border-bottom:1px solid var(--border-color);';
 
-        const lbl = document.createElement('div');
-        // "(whole deck)" (20.77): a set's own One page showed a Group A/B/C page while Per piece
-        // stayed lit here, which read as the wrong button being on.
-        lbl.textContent = 'Presentation layout (whole deck)'; lbl.style.cssText = 'font-size:var(--fs-70); font-weight:700; color:var(--text-main); margin-bottom:8px;';
-        head.appendChild(lbl);
-
-        // Deck mode: per piece, grouped sets (A/B/C), or install guide (per elevation).
         const isInstallGlobal = (globalTpl === 'installGuide');
-        const modeRow = document.createElement('div');
-        modeRow.style.cssText = 'display:flex; gap:6px; margin-bottom:10px;';
-        // Switching deck modes must never throw away template choices. Each
-        // mode button used to hardcode its default template ('classic' for
-        // Per piece, 'setRight' for Group A/B/C) — so hopping to Install
-        // guide and back stomped whatever deck-wide template was in use,
-        // visually "resetting" every page that didn't carry its own per-page
-        // override. Now the template in use is remembered per mode on the
-        // way out and restored on the way back in; the hardcoded key is only
-        // a first-time default. (Per-page overrides were never touched by
-        // mode switching and continue to survive as before.)
-        const _tplModeOf = (k) => (k === 'installGuide') ? 'install' : ((SPEC_TEMPLATES[k] && SPEC_TEMPLATES[k].group) ? 'group' : 'perPiece');
-        const _tplKnown = (k) => !!SPEC_TEMPLATES[k];
-        const switchMode = (tpl) => {
-            // Install guide emits one page per WALL and NO per-piece spec pages at
-            // all. With nothing placed on a wall that means clicking it deletes
-            // every spec page in the deck: the rail shrinks, the index you were on
-            // now points at Good Art Good People, and no page is left that says
-            // why. Say so instead of switching.
-            if (_tplModeOf(tpl) === 'install' && !_elevHasPlacedFrames()) {
-                showInfoModal('No wall elevations yet',
-                    'Install guide builds one page per wall elevation, so it needs artwork placed on a wall first: there is nothing for it to draw yet.\n\n'
-                    + 'Open the Elevations tab, drop the pieces onto a wall, then come back and pick Install guide.\n\n'
-                    + 'To put a full-page elevation in front of each group’s spec pages without switching modes, tick "Add elevation breaker page" instead.');
-                return;
-            }
-            // The page the user is LOOKING at, captured before the list changes.
-            const keep = _dsPages[_dsIndex];
-            const keepKey = keep ? _deckPageKey(keep) : null;
-            const keepKind = keep ? keep.kind : null;
-            const mem = editorialContent.specTplMemory = editorialContent.specTplMemory || {};
-            const curTpl = editorialContent.specTemplate || 'frameSpecDetail';
-            if (_tplKnown(curTpl)) mem[_tplModeOf(curTpl)] = curTpl;
-            const targetMode = _tplModeOf(tpl);
-            const restored = mem[targetMode];
-            // SWITCHING BACK IS INSTANT (19.56). This used to wipe every thumbnail AND the frame
-            // mockups (_dsClearBuiltAll), so returning to a layout seen a moment ago rebuilt
-            // the whole deck: 23 s for 52 per-piece pages, 16 s for the group pages, on the
-            // Ford deck. A layout changes no frame, and thumbnails are keyed by layout and
-            // ticks, so this layout's previews are PARKED and the target's brought back.
-            // Parked previews are kept only while nothing was edited between switches.
-            const _wasBuilt = !!(keep && keep.kind === 'spec' && keepKey && _dsBuilt[keepKey]);
-            _dsParkThumbs();
-            editorialContent.specTemplate = (restored && _tplKnown(restored) && _tplModeOf(restored) === targetMode) ? restored : tpl;
-            if (typeof pushHistory === 'function') pushHistory(); if (typeof scheduleAutosave === 'function') scheduleAutosave();
-            _dsBuilt = {};        // the centre's full renders are keyed by page, not layout
-            _dsUnparkThumbs();
-            _dsRefresh();
-            _dsRestoreSel(keepKey, keepKind);
-            _dsParkedGen = _dsEditGen;
-            if (_wasBuilt) { try { _dsQueuePreview(); } catch (e) {} }
-        };
-        const mkMode = (label, active, on) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'flex:1; font-size:var(--fs-60); padding:6px 3px; border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (active ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (active ? 'var(--ui-active)' : 'transparent') + '; color:' + (active ? '#fff' : 'var(--text-main)') + ';'; if (!active) b.onclick = on; return b; };
-        // frameSpecDetail, NOT 'classic'. There is one per-piece layout and this is it;
-        // 'classic' is the legacy one that predates the four SHOW ON PAGE ticks, so
-        // clicking Per piece landed a designer on a page whose ticks mostly did nothing
-        // and whose title dropped the location. The default and the unreadable-value
-        // fallback both moved to frameSpecDetail when the layout buttons were removed;
-        // this button was the one caller still holding the old literal.
-        modeRow.appendChild(mkMode('Per piece', !isGroupGlobal && !isInstallGlobal, () => switchMode('frameSpecDetail')));
-        // Shared specs is the group default: the consolidated left column is what a
-        // salon hang wants, and it is the only group arrangement still offered.
-        modeRow.appendChild(mkMode('Group A/B/C', isGroupGlobal, () => switchMode('setLegend')));
-        modeRow.appendChild(mkMode('Install guide', isInstallGlobal, () => switchMode('installGuide')));
-        head.appendChild(modeRow);
-        if (!isInstallGlobal) _dsUnitPagesInto(head, desc);   // this set's own pages and breaker (19.62)
+        // The per-piece panel lays its own groups out below (21.06); the others keep one block.
+        const _perPiecePanel = !(desc._manual && desc._install) && !(isGroupGlobal ? !(desc._tplFixed && !(SPEC_TEMPLATES[desc._specTpl] || {}).group) : !!(desc._tplFixed && (SPEC_TEMPLATES[desc._specTpl] || {}).group));
+        _dsDeckModeLine(head);
+        // A BREAKER PAGE GETS ONLY ITS OWN PART (21.22): Long wall and Share a page change the
+        // spec page's thumbnail and grouping, not this drawing, and they pushed the panel past
+        // the screen. They stay on the spec page's panel, one page along.
+        if (!isInstallGlobal && !_perPiecePanel) _dsUnitPagesInto(head, desc, (desc._install && !desc._manual) ? { label: true, breaker: true } : undefined);   // this set's own pages and breaker (19.62)
 
         if (isInstallGlobal) {
             const inote = document.createElement('div');
@@ -40876,15 +42491,12 @@ function _dsRenderTools() {
             // explained itself in a paragraph pushed the controls further down, and the
             // Layout buttons ended up below the fold - reported as "there is too much
             // going on that I missed seeing the Layout option".
-            const bnote = document.createElement('div');
-            bnote.style.cssText = 'display:flex; align-items:center; font-size:var(--fs-70); font-weight:700; color:var(--text-main); margin-bottom:2px;';
-            bnote.appendChild(document.createTextNode('Elevation breaker'));
-            bnote.appendChild(_dsHelpDot('A full-page wall elevation before this group\u2019s spec pages. '
-                + 'Measurements come from the Elevations tab; the notes below print on this page and on every install-guide page.'));
-            head.appendChild(bnote);
+            // 21.22: no "Elevation breaker" heading under the Elevation breaker page switch, which
+            // already names it; its explanation rides the measurements section's own ?.
             head.appendChild(_wallFinishPrintToggle(desc));
             t.appendChild(head);
-            const igBodyB = _dsSection(t, 'Elevation measurements & notes', 'installguide', true);
+            const igBodyB = _dsSection(t, 'Elevation measurements & notes', 'installguide', true,
+                'A full-page wall elevation before this group\u2019s spec pages. Measurements come from the Elevations tab; the notes print on this page and on every install-guide page.');
             // PRESENTATION LAYOUT, then PAGE APPEARANCE, then the measurements.
             _dsMoveAppearanceAfter(t, igBodyB._det);
             _dsInstallGuideControls(igBodyB, desc, { variants: 'breaker' });
@@ -40939,7 +42551,7 @@ function _dsRenderTools() {
                 const wrap = document.createElement('div'); wrap.style.cssText = 'margin-top:4px; padding-top:10px; border-top:1px dashed var(--border-color);';
                 const lab = document.createElement('div'); lab.textContent = 'Image codes'; lab.style.cssText = 'font-size:var(--fs-70); font-weight:700; color:var(--text-main); margin-bottom:6px;'; wrap.appendChild(lab);
                 const cr = document.createElement('div'); cr.style.cssText = 'display:flex; gap:6px; margin-bottom:10px;';
-                [['none', 'None'], ['frames', 'On frames'], ['legend', 'Legend']].forEach(pair => { const active = so.codes === pair[0]; const b = document.createElement('button'); b.textContent = pair[1]; b.style.cssText = 'flex:1; font-size:var(--fs-60); font-weight:700; padding:6px 3px; border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (active ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (active ? 'var(--ui-active)' : 'transparent') + '; color:' + (active ? '#fff' : 'var(--text-main)') + ';'; if (!active) b.onclick = () => setSO({ codes: pair[0] }); cr.appendChild(b); });
+                [['none', 'None'], ['frames', 'On frames'], ['legend', 'Legend']].forEach(pair => { const active = so.codes === pair[0]; const b = document.createElement('button'); b.textContent = pair[1]; b.style.cssText = 'flex:1; font-size:var(--fs-60); font-weight:700; padding:6px 3px; border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (active ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (active ? 'var(--ui-active)' : 'transparent') + '; color:' + (active ? 'var(--on-accent)' : 'var(--text-main)') + ';'; if (!active) b.onclick = () => setSO({ codes: pair[0] }); cr.appendChild(b); });
                 wrap.appendChild(cr);
                 // The “Elevation thumbnail (bottom-right)” checkbox that used to sit
                 // here is GONE: the Elevation tick above is the one answer, and two
@@ -41030,40 +42642,20 @@ function _dsRenderTools() {
                 head.appendChild(own);
                 head.appendChild(pick);
             }
-            // — Elevation breaker toggle (deck-wide; applies to every wall group) —
-            _dsBreakerToggleInto(head, false);
-            // Print output sits ABOVE dual units: it is the one on this list that can be
-            // wrong in a way the sheet itself shows you, so it belongs where the eye lands
-            // first after reading the page. Window film only, and self-hiding.
-            _dsPrintOutputInto(head, desc);
-            // Same deck-wide switch the Group A/B/C panel shows — one setting,
-            // reachable from whichever mode you happen to be in.
-            _dsDualUnitInto(head);
-            t.appendChild(head);
-            _dsPieceTextInto(t, desc);   // 20.27: notes and artist / title as page text boxes
-
-            // THE PICTURE CARDS ARE GONE FROM THE PER-PIECE PANEL. They were rendered
-            // page demos under “Click to switch”, and once the SHOW ON PAGE ticks
-            // existed they were a second control for the same page inviting the wrong
-            // gesture: browsing layouts rather than ticking the parts you actually
-            // have. Reported as “I do not want designers clicking to switch, I want
-            // them choosing to check Frame corners, Mould profile, floorplan,
-            // elevation”.
-            //
-            // Group A/B/C KEEPS its grid: those four are genuinely different
-            // arrangements of several pieces on one page, and no tick expresses the
-            // difference between stacked and side by side.
-            const tplBody = _dsSection(t, 'Spec template', 'spectpl', true);
-            // A FLAT graphic never uses any of these. _specTplResolve returns egdDetail
-            // for a wallcovering or window film ahead of everything, so every tick and
-            // every layout button below is something the page cannot take — using one
-            // looks like it did nothing. Say what the sheet actually does instead.
+            // 21.06: THREE GROUPS, ONE SCREEN. "still having to scroll the right panel ... designers are
+            // going to miss stuff, needs to be simplified and more compact but still readable and
+            // understand what features do when you select them and if they effect things on the page"
+            // (Jordan). The panel was a sticky block (deck line, this piece, breaker, units) over two
+            // folding sections. Now each control sits under a caption saying what it reaches: ON THIS
+            // PAGE (point at one and its part of the page is outlined), PAGES (adds or merges pages),
+            // WHOLE DECK. Nothing is pinned, and Page appearance folds at the bottom.
+            head.classList.remove('ds-tools-sticky');
+            head.style.position = 'static'; head.style.borderBottom = 'none'; head.style.paddingBottom = '0';
+            const modeLine = head.querySelector('.ds-deck-mode-line');
             const _flatPage = !!(desc && desc.row && _isFlatGraphic(desc.row.product));
-            // THE FLAT SHEET RETURNS FIRST, so everything below it can assume a framed
-            // page. It used to be an inline !_flatPage guard on the line above, which is
-            // the same behaviour and a worse shape: the invariant every test reads here
-            // is “the bail comes before any control is built”, and an inline guard makes
-            // that untrue on paper while staying true in fact.
+            // THE LAYOUT BUTTONS ARE GONE TOO (18.31): one per-piece layout, and the Show on page ticks
+            // decide what it prints. A flat sheet (wallcovering / window film) bails before any tick.
+            const gPage = _dsPanelGroup(head, 'On this page', 'point at one to see it');
             if (_flatPage) {
                 const n = document.createElement('div');
                 n.style.cssText = 'font-size:var(--fs-60); color:var(--text-muted); line-height:1.45;';
@@ -41071,30 +42663,28 @@ function _dsRenderTools() {
                     + 'and the dimensioned elevation. The arrangement follows the wall: two graphics '
                     + 'sharing an elevation put their specs side by side and give the drawing the '
                     + 'page bottom.';
-                tplBody.appendChild(n);
-                return;
-            }
-            // The parts of the page are what a designer changes on a per-piece deck, so
-            // the ticks are the whole panel.
-            if (_specTplSlotAware(resolved)) _dsSpecSlotsInto(tplBody, desc, ovKey);
-            _dsOptionsInto(tplBody, desc);
-            // THE LAYOUT BUTTONS ARE GONE TOO. There is ONE per-piece layout now and the
-            // ticks above decide what it prints, so a row offering alternatives was the
-            // same invitation the picture cards were. Reported as “we will only keep the
-            // one layout option and designers can control what they show on page with
-            // the check boxes”.
-            //
-            // A CUSTOM page is the one thing that cannot take ticks: it is freeform, a
-            // page somebody placed by hand, so there are no parts to switch on and
-            // nothing above rendered. Say that rather than leaving the section empty —
-            // an empty panel reads as broken, and a custom page is still reachable from
-            // an older project.
-            if (!_specTplSlotAware(resolved)) {
+                gPage.appendChild(n);
+            } else if (_specTplSlotAware(resolved)) {
+                _dsSpecSlotsInto(gPage, desc, ovKey);
+            } else {
                 const n = document.createElement('div');
                 n.style.cssText = 'font-size:var(--fs-60); color:var(--text-muted); line-height:1.45;';
                 n.textContent = 'This page is a free layout: everything on it was placed by hand, so there is nothing to tick. Drag, edit and place directly on the page: what you see is what exports.';
-                tplBody.appendChild(n);
+                gPage.appendChild(n);
             }
+            if (!_flatPage) _dsUnitPagesInto(gPage, desc, { fit: true });
+            _dsPieceTextInto(gPage, desc, true);   // 20.27: notes and artist / title as page text boxes
+            _dsPrintOutputInto(gPage, desc);       // window film only, and self-hiding
+            const gPages = _dsPanelGroup(head, 'Pages', 'adds or joins pages');
+            _dsUnitPagesInto(gPages, desc, { label: true, pages: true, breaker: true, share: true });
+            _dsOptionsInto(gPages, desc, true);
+            if (gPages.childNodes.length < 2) gPages.remove();
+            const gDeck = _dsPanelGroup(head, 'Whole deck', 'every page');
+            if (modeLine) gDeck.appendChild(modeLine);
+            _dsDualUnitInto(gDeck);
+            t.appendChild(head);
+            // Page appearance (this page's theme) folds at the bottom, out of the way.
+            try { if (t._apprEl) t.appendChild(t._apprEl); } catch (e) {}
             return;
         }
 
@@ -41215,7 +42805,9 @@ function _dsRenderTools() {
             b.onclick = () => { editorialContent.timelineStyle = v; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderTools(); _dsRenderCenter(); };
             styRow.appendChild(b);
         });
-        t.appendChild(styRow);
+        // 21.19: in Stages + approvals the choice folds into Style and type (_tlPanelPillsInto); in
+        // Classic dots it stays in view, so there is always a way back.
+        if (_timelineStyle() !== 'pills') t.appendChild(styRow);
 
         const lab = document.createElement('div');
         lab.innerHTML = _timelineStyle() === 'pills'
@@ -41234,134 +42826,7 @@ function _dsRenderTools() {
         ta.onblur = () => { _dsRenderTools(); _dsRenderRail(); _dsRenderCenter(); };
         if (_timelineStyle() !== 'pills') { t.appendChild(lab); t.appendChild(ta); }
 
-        if (_timelineStyle() === 'pills') {
-            const fsRow = document.createElement('div'); fsRow.style.cssText = 'display:flex; align-items:center; gap:8px; margin:8px 0 10px;';
-            const fsLab = document.createElement('div'); fsLab.textContent = 'Pill text size'; fsLab.style.cssText = 'font-size:var(--fs-65); color:var(--text-muted); flex:0 0 auto;';
-            const fsIn = document.createElement('input'); fsIn.type = 'range'; fsIn.min = '8'; fsIn.max = '16'; fsIn.step = '0.5'; fsIn.value = _timelinePillFs();
-            fsIn.style.cssText = 'flex:1;';
-            const fsVal = document.createElement('div'); fsVal.textContent = _timelinePillFs() + 'pt'; fsVal.style.cssText = 'font-size:var(--fs-60); color:var(--text-main); width:34px; text-align:right;';
-            fsIn.oninput = () => { editorialContent.timelinePillFs = parseFloat(fsIn.value); fsVal.textContent = fsIn.value + 'pt'; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderCenter(); };
-            fsRow.appendChild(fsLab); fsRow.appendChild(fsIn); fsRow.appendChild(fsVal);
-            t.appendChild(fsRow);
-
-            // Per-area text: family / weight / size
-            const tl2 = document.createElement('div'); tl2.textContent = 'Text'; tl2.style.cssText = 'font-size:var(--fs-60); text-transform:uppercase; letter-spacing:0.6px; color:var(--text-muted); margin-bottom:5px;';
-            t.appendChild(tl2);
-            editorialContent.timelineFonts = editorialContent.timelineFonts || {};
-            const fontRow = (label, area, withSize) => {
-                const cfg = _tlF(area);
-                const row = document.createElement('div'); row.style.cssText = 'display:flex; align-items:center; gap:5px; margin-bottom:4px;';
-                const lb = document.createElement('div'); lb.textContent = label; lb.style.cssText = 'flex:0 0 62px; font-size:var(--fs-60); color:var(--text-main);';
-                const famS = _fillFontSelect(document.createElement('select'), cfg.f, 'sans'); famS.style.cssText = 'flex:1; height:24px; font-size:var(--fs-60);';
-                const wS = document.createElement('select'); wS.style.cssText = 'flex:0 0 66px; height:24px; font-size:var(--fs-60);';
-                [['normal', 'Regular'], ['bold', 'Bold']].forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; if (cfg.w === v) o.selected = true; wS.appendChild(o); });
-                const upd = () => {
-                    editorialContent.timelineFonts[area] = editorialContent.timelineFonts[area] || {};
-                    editorialContent.timelineFonts[area].f = famS.value;
-                    editorialContent.timelineFonts[area].w = wS.value;
-                    if (withSize && szI) editorialContent.timelineFonts[area].s = parseFloat(szI.value) || 0;
-                    if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderCenter(); _dsRenderRail();
-                };
-                famS.onchange = upd; wS.onchange = upd;
-                row.appendChild(lb); row.appendChild(famS); row.appendChild(wS);
-                let szI = null;
-                if (withSize) {
-                    szI = document.createElement('input'); szI.type = 'number'; szI.min = '5'; szI.max = '40'; szI.step = '0.5'; szI.value = cfg.s;
-                    szI.style.cssText = 'flex:0 0 48px; height:24px; font-size:var(--fs-60); padding:0 4px;';
-                    szI.oninput = upd;
-                    row.appendChild(szI);
-                }
-                t.appendChild(row);
-            };
-            fontRow('Title', 'title', true);
-            fontRow('Pills', 'pill', false);
-            fontRow('Approvals', 'appr', true);
-            fontRow('Dates', 'notes', true);
-            const fNote = document.createElement('div'); fNote.textContent = 'Druk only ships in Bold; Regular falls back to the same weight.'; fNote.style.cssText = 'font-size:var(--fs-55); color:var(--text-muted); margin:2px 0 10px;';
-            t.appendChild(fNote);
-            const qRow = document.createElement('div'); qRow.style.cssText = 'display:flex; gap:6px; margin-bottom:10px;';
-            const mk = (txt, fn, title) => { const b = document.createElement('button'); b.textContent = txt; b.title = title || ''; b.className = 'action-btn btn-secondary'; b.style.cssText = 'flex:1; height:26px; font-size:var(--fs-60);'; b.onclick = fn; return b; };
-            qRow.appendChild(mk('All black', () => { editorialContent.timelineColors = {}; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderTools(); _dsRenderCenter(); }, 'Farmboy default: black pills'));
-            qRow.appendChild(mk('Fill from palette', () => { editorialContent.timelineColors = {}; _timelineStages().forEach((s, i) => { editorialContent.timelineColors[i] = TIMELINE_PALETTE[i % TIMELINE_PALETTE.length]; }); if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderTools(); _dsRenderCenter(); }, 'Assign the coloured palette across stages'));
-            t.appendChild(qRow);
-            const stages = _timelineStages();
-            if (stages.length) {
-                const cl = document.createElement('div'); cl.textContent = 'Stages: colour + dates'; cl.style.cssText = 'font-size:var(--fs-60); text-transform:uppercase; letter-spacing:0.6px; color:var(--text-muted); margin-bottom:6px;';
-                t.appendChild(cl);
-                editorialContent.timelineColors = editorialContent.timelineColors || {};
-                editorialContent.timelineNotes = editorialContent.timelineNotes || {};
-                stages.forEach((s, i) => {
-                    const blk = document.createElement('div'); blk.style.cssText = 'border:1px solid var(--border-color); border-radius:var(--r-6); padding:6px; margin-bottom:7px;';
-                    // Row: colour swatch · reset · name · move · remove
-                    const row = document.createElement('div'); row.style.cssText = 'display:flex; align-items:center; gap:5px; margin-bottom:5px;';
-                    const sw = document.createElement('input'); sw.type = 'color'; sw.value = _timelineColor(i);
-                    sw.style.cssText = 'flex:0 0 auto;';
-                    sw.oninput = () => { editorialContent.timelineColors[i] = sw.value; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderCenter(); _dsRenderRail(); };
-                    const rst = document.createElement('button'); rst.textContent = '\u21ba'; rst.title = 'Back to black'; rst.className = 'action-btn btn-secondary'; rst.style.cssText = 'width:24px; height:26px; padding:0; font-size:var(--fs-70); flex:0 0 auto;';
-                    rst.onclick = () => { delete editorialContent.timelineColors[i]; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderTools(); _dsRenderCenter(); _dsRenderRail(); };
-                    const nmI = document.createElement('input'); nmI.type = 'text'; nmI.value = s.label || '';
-                    nmI.placeholder = 'Stage name';
-                    nmI.style.cssText = 'flex:1; min-width:0; height:26px; font-size:var(--fs-65); font-weight:700; padding:0 6px; background:var(--bg-input); color:var(--text-main); border:1px solid var(--border-color); border-radius:var(--r-4);';
-                    nmI.onchange = () => { const st2 = _timelineStages(); st2[i].label = nmI.value; _tlWriteStages(st2); };
-                    const mkB = (sym, title, fn) => { const b = document.createElement('button'); b.textContent = sym; b.title = title; b.className = 'action-btn btn-secondary'; b.style.cssText = 'width:22px; height:26px; padding:0; font-size:var(--fs-60); flex:0 0 auto;'; b.onclick = fn; return b; };
-                    const up = mkB('\u25b2', 'Move stage left', () => {
-                        if (i === 0) return; const st2 = _timelineStages();
-                        const order = st2.map((_, k) => k); [st2[i - 1], st2[i]] = [st2[i], st2[i - 1]]; [order[i - 1], order[i]] = [order[i], order[i - 1]];
-                        _tlWriteStages(st2, order);
-                    });
-                    const dn = mkB('\u25bc', 'Move stage right', () => {
-                        const st2 = _timelineStages(); if (i >= st2.length - 1) return;
-                        const order = st2.map((_, k) => k); [st2[i + 1], st2[i]] = [st2[i], st2[i + 1]]; [order[i + 1], order[i]] = [order[i], order[i + 1]];
-                        _tlWriteStages(st2, order);
-                    });
-                    const rm = mkB('\u2715', 'Remove stage', () => {
-                        // History here and not inside _tlWriteStages, which also runs
-                        // on every keystroke of a stage label.
-                        _confirmDestroy({
-                            title: 'Delete the \u201C' + (s.label || 'Stage ' + (i + 1)) + '\u201D stage?',
-                            body: 'Its milestones go with it.',
-                            undoable: true,
-                            onConfirm: () => {
-                                const st2 = _timelineStages(); const order = st2.map((_, k) => k);
-                                st2.splice(i, 1); order.splice(i, 1);
-                                _tlWriteStages(st2, order);
-                                if (typeof pushHistory === 'function') pushHistory();
-                            },
-                        });
-                    });
-                    row.appendChild(sw); row.appendChild(rst); row.appendChild(nmI); row.appendChild(up); row.appendChild(dn); row.appendChild(rm);
-                    blk.appendChild(row);
-                    // Approvals: one per line; first becomes the circle, the rest dashed boxes.
-                    const apL = document.createElement('div'); apL.textContent = 'Approvals (first = circle, others = dashed boxes)'; apL.style.cssText = 'font-size:var(--fs-55); color:var(--text-muted); margin:2px 0 3px;';
-                    const ap = document.createElement('textarea'); ap.rows = Math.max(1, (s.milestones || []).length) ;
-                    ap.placeholder = 'Concept Approval';
-                    ap.style.cssText = 'width:100%; box-sizing:border-box; font-size:var(--fs-65); line-height:1.35; padding:5px 7px; background:var(--bg-input); color:var(--text-main); border:1px solid var(--border-color); border-radius:var(--r-4); resize:vertical; font-family:monospace; margin-bottom:4px;';
-                    ap.value = (s.milestones || []).join('\n');
-                    ap.onchange = () => { const st2 = _timelineStages(); st2[i].milestones = ap.value.split('\n').map(l => l.trim()).filter(Boolean); _tlWriteStages(st2); };
-                    blk.appendChild(apL); blk.appendChild(ap);
-                    if ((s.milestones || []).length) {
-                        editorialContent.timelineStemPos = editorialContent.timelineStemPos || {};
-                        const stR = document.createElement('div'); stR.style.cssText = 'display:flex; align-items:center; gap:6px; margin-bottom:4px;';
-                        const stL = document.createElement('div'); stL.textContent = 'Approval stem'; stL.style.cssText = 'flex:0 0 auto; font-size:var(--fs-60); color:var(--text-muted);';
-                        const stS = document.createElement('select'); stS.style.cssText = 'flex:1; height:22px; font-size:var(--fs-60);';
-                        [['before', 'On the line, before the pill'], ['after', 'On the line, after the pill'], ['pill', 'Straight up from the pill']].forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; if (_tlStemPos(i) === v) o.selected = true; stS.appendChild(o); });
-                        stS.onchange = () => { editorialContent.timelineStemPos[i] = stS.value; if (typeof scheduleAutosave === 'function') scheduleAutosave(); _dsRenderCenter(); _dsRenderRail(); };
-                        stR.appendChild(stL); stR.appendChild(stS); blk.appendChild(stR);
-                    }
-                    const na = document.createElement('textarea'); na.rows = 2;
-                    na.placeholder = 'Dates below the stage, one per line:\nQ3 2023 | Installation';
-                    na.style.cssText = 'width:100%; box-sizing:border-box; font-size:var(--fs-65); line-height:1.35; padding:5px 7px; background:var(--bg-input); color:var(--text-main); border:1px solid var(--border-color); border-radius:var(--r-4); resize:vertical; font-family:monospace;';
-                    na.value = editorialContent.timelineNotes[i] || '';
-                    na.oninput = () => { editorialContent.timelineNotes[i] = na.value; if (typeof scheduleAutosave === 'function') scheduleAutosave(); };
-                    na.onblur = () => { _dsRenderCenter(); _dsRenderRail(); };
-                    blk.appendChild(na);
-                    t.appendChild(blk);
-                });
-                const addB = document.createElement('button'); addB.textContent = '+ Add stage'; addB.className = 'action-btn btn-secondary'; addB.style.cssText = 'width:100%; height:28px; font-size:var(--fs-65); margin-top:2px;';
-                addB.onclick = () => { const st2 = _timelineStages(); st2.push({ label: 'New stage', milestones: [] }); _tlWriteStages(st2); };
-                t.appendChild(addB);
-            }
-        }
+        if (_timelineStyle() === 'pills') _tlPanelPillsInto(t, styRow);
     }
 
     const note = { textContent: '' };
@@ -41375,6 +42840,38 @@ function _dsRenderTools() {
     t.appendChild(_dsHowToDot(note.textContent));
 }
 window.addEventListener('resize', () => { if (_dsIsOpen() && _dsActiveTab === 'pages') _dsRenderCenter(); });
+// THE PAGE RE-FITS WHEN ITS SPACE CHANGES, NOT ONLY THE WINDOW (20.97). "I just hit Done
+// and it jumps back to Deck Studio and the page is small, but goes back to normal when I
+// hit the eye preview button" (Jordan). _dsRenderCenter sizes the page from #dsCenter and
+// falls back to 760 wide when the centre measures nothing; a render that lands while the
+// deck is hidden or mid-switch (coming back from the wall, a capture borrowing the view)
+// drew that fallback and kept it, because only a WINDOW resize re-fitted the page. Now the
+// centre itself is watched: when the drawn page is not the size the centre holds, redraw.
+function _dsCenterFitW(cw, ch) {
+    const aw = cw - 48, ah = ch - 48;
+    let w = aw, h = w * 540 / 936;
+    if (h > ah) { h = ah; w = h * 936 / 540; }
+    return Math.round(w);
+}
+function _dsCenterRefit() {
+    const c = document.getElementById('dsCenter'); if (!c) return false;
+    const cw = c.clientWidth, ch = c.clientHeight;
+    if (cw < 248 || ch < 168) return false;                       // still hidden: wait for it
+    if (!_dsIsOpen() || _dsActiveTab !== 'pages') return false;
+    const p = Array.prototype.find.call(c.children, k => k.style && k.style.width);
+    if (!p) return false;
+    if (Math.abs(parseFloat(p.style.width) - _dsCenterFitW(cw, ch)) <= 2) return false;
+    const a = document.activeElement;                              // never under a cursor
+    if (a && c.contains(a) && (a.isContentEditable || (a.getAttribute && a.getAttribute('contenteditable') === 'true') || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
+    _dsRenderCenter();
+    return true;
+}
+(function _dsCenterFitWatch() {
+    const c = document.getElementById('dsCenter');
+    if (!c || typeof ResizeObserver !== 'function') return;
+    let raf = 0;
+    try { new ResizeObserver(() => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; try { _dsCenterRefit(); } catch (e) {} }); }).observe(c); } catch (e) {}
+})();
 
 // Footer preview must reflect the SAME fields the exported PDF footer reads
 // (project name, spec code/version/location) the moment they change, on
@@ -41740,7 +43237,7 @@ function _fpRenderLevelBar() {
         b.textContent = lv.name || ('Level ' + (i + 1));
         b.title = 'Switch to ' + (lv.name || ('Level ' + (i + 1)));
         b.onclick = () => _fpSwitchLevel(i);
-        b.style.cssText = 'height:26px; padding:0 10px; font-size:var(--fs-70); border:1px solid var(--border-color); border-radius:var(--r-4); cursor:pointer; white-space:nowrap; ' + (i === _fpLevel ? 'background:var(--ui-active); color:#fff; border-color:var(--ui-active);' : 'background:var(--bg-input); color:var(--text-main);');
+        b.style.cssText = 'height:26px; padding:0 10px; font-size:var(--fs-70); border:1px solid var(--border-color); border-radius:var(--r-4); cursor:pointer; white-space:nowrap; ' + (i === _fpLevel ? 'background:var(--ui-active); color:var(--on-accent); border-color:var(--ui-active);' : 'background:var(--bg-input); color:var(--text-main);');
         bar.appendChild(b);
     });
     const add = document.createElement('button');
@@ -42626,7 +44123,7 @@ function _mbOpenGuidesMenu() {
     [['off', 'Off'], ['guides', 'Guides'], ['grid', 'Grid']].forEach(o => {
         const on = (G.snapMode || 'guides') === o[0];
         const b = document.createElement('button'); b.textContent = o[1]; b.className = 'action-btn btn-secondary';
-        b.style.cssText = 'flex:1; height:24px; padding:0; font-size:var(--fs-60);' + (on ? ' background:var(--ui-active); color:#fff;' : '');
+        b.style.cssText = 'flex:1; height:24px; padding:0; font-size:var(--fs-60);' + (on ? ' background:var(--ui-active); color:var(--on-accent);' : '');
         b.onclick = () => { _setDeckGuide({ snapMode: o[0], snap: o[0] === 'guides' }); _mbOpenGuidesMenu(); };
         snRow.appendChild(b);
     });
@@ -44203,8 +45700,9 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
     // SPEC_TPL_DEMO_SALON. `_demoSet` carries the as-hung geometry alongside the
     // rows, so the card doesn't have to look the pieces up on a wall they aren't on.
     const SWATCH = !!(ctx && ctx.swatch);
+    const SAMPLE = (SWATCH && ctx.sample) || null;   // the workbench sample (21.03): a filled card
     const _demoSet = (SWATCH && Array.isArray(unit.demoSet)) ? unit.demoSet : null;
-    const _wf = () => SWATCH || _isWireframe();
+    const _wf = () => (SWATCH && !SAMPLE) || _isWireframe();
     const members = (unit.members || []).slice(0, _isScale ? 12 : 6);
     const n = Math.max(1, members.length);
     // Was a 6-entry literal while the to-scale cap is 12, so pieces 7-12
@@ -44313,6 +45811,7 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
             let c = 0; members.forEach(r => { if (e.frames.some(fr => fr && fr.id === r.id)) c++; });
             if (c > _bestCount) { _bestCount = c; groupElev = e; }
         });
+        if (SAMPLE) groupElev = SAMPLE.wall;
         // A template card gets the stock salon hang: the demo pieces are on no real
         // wall, and the geo-less fallback below lines them up along a baseline, which
         // would make these two cards indistinguishable from Side by side — the one
@@ -44335,7 +45834,8 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
         // Resolved up front because the frame strip lives in the bottom band,
         // and whether that band exists changes how tall the artwork region is.
         let _sharedFrames = [];
-        if (_sharedSpec && SWATCH) {
+        if (_sharedSpec && SAMPLE) { try { _sharedFrames = await SAMPLE.strip(members); } catch (e) { _sharedFrames = []; } }
+        else if (_sharedSpec && SWATCH) {
             // The card's own three mouldings, deduped in the order the letters run.
             // _sharedSpecFrames looks codes up in the real frame library, which the
             // demo pieces aren't in, so the strip would silently vanish from the one
@@ -44407,7 +45907,7 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
             members.forEach((r, i) => { const d = dims[i]; const bw = d.w * sc, bh = d.h * sc; placed.push({ r: r, letter: letters[i] || ('' + (i + 1)), bx: x, by: baseY - bh, bw: bw, bh: bh }); x += bw + gap * sc; });
         }
         const cs = _specCodeStyle(); const crgb = _annHexToRgb(cs.color);
-        if (!SWATCH) placed.forEach(p => _specArtRectAdd(p.r && p.r.id, p.bx, p.by, p.bw, p.bh));
+        if (!SWATCH) placed.forEach(p => _specArtRectAdd(p.r && p.r.id, p.bx, p.by, p.bw, p.bh, doc));
         for (const p of placed) {
             // A shared-spec page refers to its pieces ONLY by letter
             // ('Mat 1 A/D'), so a letter that goes missing leaves the block
@@ -44461,7 +45961,7 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
             const _tRef = { w: SW * 0.17, h: thH };
             let legendRight = regX + regW;
             let _thumbBox = null;               // the elevation thumbnail's rect, so the frame strip can match it
-            if (_wantElev && SWATCH) {
+            if (_wantElev && SWATCH && !SAMPLE) {
                 // Grey box, roughly a wall's proportions, in the corner the real
                 // thumbnail lands in — a card shows where it goes, not what's on it.
                 const boxH = thH, boxW = _tRef.w;
@@ -44484,7 +45984,9 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
                         _drawGroupElevOutline(doc, ft.er, tx, ty, tw, th);
                         _specThumbCaption(doc, 'Elevation', tx, Math.min(ty + th + 8, BB));
                         // The elevation thumbnail is a link too; in Deck Studio it opens this wall (18.27).
-                        _specPlanRectAdd(doc, tx, ty, tw, th, members[0] && members[0].level, groupElev);   // opens its wall (18.27)
+                        _specSlotMark(doc, 'elev', tx, ty, tw, th);
+                        if (SAMPLE) SAMPLE.mark('elev', tx, ty, tw, th);
+                        else _specPlanRectAdd(doc, tx, ty, tw, th, members[0] && members[0].level, groupElev);   // opens its wall (18.27)
                         legendRight = tx - 14;
                         // The BOX's height, not the drawing's (19.46): a long wall draws
                         // shorter, and the plan and strip beside it must not follow it down.
@@ -44539,7 +46041,7 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
                 const stripH = (_thumbBox ? _thumbBox.th : thH) + 9;
                 const stripRight = _thumbBox ? (_thumbBox.tx - 14) : (regX + regW);
                 const left = _drawFrameStrip(doc, _sharedFrames, {
-                    right: stripRight, top: stripTop, height: stripH, maxW: Math.max(0, stripRight - regX), swatch: SWATCH,
+                    right: stripRight, top: stripTop, height: stripH, maxW: Math.max(0, stripRight - regX), swatch: SWATCH && !SAMPLE,
                     // The corner and the profile are separate ticks, and they stay
                     // INTERLEAVED per moulding rather than splitting into two blocks:
                     // a shared-spec page carries three mouldings, so two blocks would
@@ -44547,6 +46049,7 @@ async function _drawSpecSetPageBody(doc, logos, pageNum, meta, unit, tplKey, ctx
                     corner: SL.frame, profile: SL.profile
                 });
                 if (left != null) legendRight = Math.min(legendRight, left - 14);
+                if (SAMPLE && left != null) SAMPLE.mark('frame', left, stripTop, stripRight - left, stripH); if (left != null) _specSlotMark(doc, 'frame', left, stripTop, stripRight - left, stripH);
             }
             if (opts.codes === 'legend') {
                 doc.setFont(_font('display'), 'bold'); doc.setFontSize(8); doc.setTextColor(20, 20, 20);
@@ -45095,22 +46598,12 @@ function _dsNoteSizeSliders(body, desc) {
         _igSet(patch, pageOnly ? ovKey : null, isBreaker);
         try { if (typeof _dsBuilt !== 'undefined') delete _dsBuilt[_deckPageKey(desc)]; } catch (e) {}
         _dsClearBuiltAll();
-        _dsRenderTools(); _dsRenderCenter();
-        try { _dsPriorityRerender(desc); } catch (e) {}
+        _igPanelRedraw(desc);
     };
-    // Same remembered scope as the panel above it (19.72).
-    let pageOnly = (_igPanelScope[ovKey] || (((editorialContent.installGuide || {}).perPage || {})[ovKey] ? 'page' : 'all')) === 'page';
-    const scopeRow = document.createElement('div');
-    scopeRow.style.cssText = 'display:flex; gap:5px; margin:8px 0 2px;';
-    [['All pages', false], ['This page only', true]].forEach(([lbl, v]) => {
-        const b = document.createElement('button'); b.textContent = lbl;
-        const paint = () => { const on = pageOnly === v; b.style.cssText = 'flex:1; height:20px; font-size:var(--fs-55); border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (on ? 'var(--ui-active)' : 'var(--bg-input)') + '; color:' + (on ? '#fff' : 'var(--text-main)') + ';'; };
-        paint();
-        b.onclick = () => { pageOnly = v; _igPanelScope[ovKey] = v ? 'page' : 'all'; Array.from(scopeRow.children).forEach(c => c._paint && c._paint()); };
-        b._paint = paint;
-        scopeRow.appendChild(b);
-    });
-    body.appendChild(scopeRow);
+    // THE PANEL'S OWN "Apply changes to" (21.01). This section had a second All pages /
+    // This page only row of its own, a few lines under the first and sharing its memory:
+    // two controls for one choice. It reads the panel's choice now, when a change is made.
+    const pageOnlyNow = () => (_igPanelScope[ovKey] || (((editorialContent.installGuide || {}).perPage || {})[ovKey] ? 'page' : 'all')) === 'page';
     const slider = (label, field, fmt) => {
         const wrap = document.createElement('div');
         wrap.style.cssText = 'display:flex; align-items:center; gap:7px; margin-top:3px;';
@@ -45125,7 +46618,7 @@ function _dsNoteSizeSliders(body, desc) {
         // Live text while dragging, commit on release — every commit re-renders the
         // page, which is far too heavy to do per pixel of slider travel.
         s.oninput = () => { val.textContent = fmt(parseFloat(s.value)); };
-        s.onchange = () => { const p = {}; p[field] = parseFloat(s.value); set(p, pageOnly); };
+        s.onchange = () => { const p = {}; p[field] = parseFloat(s.value); set(p, pageOnlyNow()); };
         wrap.appendChild(nm); wrap.appendChild(s); wrap.appendChild(val);
         body.appendChild(wrap);
     };
@@ -45141,7 +46634,7 @@ function _dsNoteSizeSliders(body, desc) {
         [['left', 'Left'], ['right', 'Right']].forEach(function (p) {
             const b = document.createElement('button'); b.textContent = p[1];
             b.className = _tplTabClass(cfg().noteSide === p[0]);
-            b.onclick = () => set({ noteSide: p[0] }, pageOnly);
+            b.onclick = () => set({ noteSide: p[0] }, pageOnlyNow());
             seg.appendChild(b);
         });
         sideWrap.appendChild(sideNm); sideWrap.appendChild(seg);
@@ -45163,7 +46656,7 @@ function _dsNoteSizeSliders(body, desc) {
         const inkNm = document.createElement('span'); inkNm.textContent = 'Colour';
         inkNm.style.cssText = 'font-size:var(--fs-55); color:var(--text-muted); width:62px; flex:0 0 auto; padding-top:2px;';
         const strip = document.createElement('div'); strip.style.cssText = 'flex:1; min-width:0;';
-        _frameSwatchesInto(strip, _installNoteInk(cfg().noteInk), (hex) => set({ noteInk: hex }, pageOnly),
+        _frameSwatchesInto(strip, _installNoteInk(cfg().noteInk), (hex) => set({ noteInk: hex }, pageOnlyNow()),
             { families: FRAME_NOTE_INKS, size: 14, nearest: true });
         inkWrap.appendChild(inkNm); inkWrap.appendChild(strip);
         body.appendChild(inkWrap);
@@ -45222,6 +46715,184 @@ function _dsJumpToElevation(desc) {
     switchView('elevation', idx);
     try { _syncReturnBars(); } catch (e) {}
     return true;
+}
+
+// ── THE PIECE PANEL: EDIT WHAT YOU SELECTED, WHERE YOU ARE (20.93) ───────────
+// "There are too many different places to make changes" (Sally). Figma's rule: whatever
+// is selected, its properties show beside it, the same panel wherever you selected it.
+// A piece was edited only in the Frame Dashboard, so changing a size seen on a wall or a
+// spec page meant leaving for it and finding the row again. This panel shows the
+// everyday fields of ONE piece (size, location, title, artist, frame) in the Elevation
+// side panel when one frame is selected, and at the top of Deck Studio's Page tab on a
+// one-piece spec page. Everything else stays one click away: All details opens the
+// Frame Dashboard on that row with a way back. Edits go through the same path as the
+// dashboard (pushUpdatesToElevations, _codesRefreshViews, pushHistory).
+function _pieceRowIndex(row) { return (typeof dashProjectData !== 'undefined' && row) ? dashProjectData.indexOf(row) : -1; }
+function _pieceOpenAll(row, where) {
+    if (where === 'deck') {
+        const idx = _pieceRowIndex(row); if (idx < 0) return;
+        const desc = _dsPages[_dsIndex];
+        _viewReturn = { view: 'deck', at: 'dashboard', key: desc ? _deckPageKey(desc) : null, title: (desc && desc.title) || 'the deck' };
+        switchView('dashboard');
+        try { selectDashRow(idx); } catch (e) {}
+        try { _syncReturnBars(); } catch (e) {}
+        return;
+    }
+    jumpToDashboard(row.id);
+}
+// Redraw whichever piece panel is on screen (after a change made somewhere else, like the
+// frame browser). The swatch can land a moment later, so once more after it.
+function _pieceRefreshAll() {
+    const go = () => {
+        try { _elevReadoutSync(); } catch (e) {}
+    };
+    go();
+    try { setTimeout(go, 400); } catch (e) {}
+}
+// ── THE WALL READOUT (21.09) ─────────────────────────────────────────────────
+// "when you select the artwork on the elevation, I think the left panel should not fill with
+// the item description. Maybe it can pop up on the outside of the elevation, very subtle,
+// similar to how Blender counts polygons" (Jordan). The 20.93 piece card in the side panel is
+// gone; what is selected reads in the drawing's bottom-left corner as a few lines of ink on the
+// drawing board: one piece (code, letter, size, centre height, offset, frame, mat, location,
+// with Change frame and Details), several (count, letters, overall span), or nothing (the
+// wall's own numbers). position:fixed off #scrollArea's rect so it stays put while the wall
+// scrolls; it lives outside #export-wrap, so no PNG, PDF or capture ever carries it.
+// Frame y is measured from the floor (the ceiling gap is wallH - (y + h)).
+function _elevReadoutHtml() {
+    const e = (typeof elevations !== 'undefined' && elevations) ? elevations[currentElevIndex] : null;
+    if (!e) return '';
+    const fr = (typeof elevFrames !== 'undefined' ? elevFrames : []).filter(f => f && f.active);
+    const sel = fr.filter(f => f.selected);
+    const L = (v) => _esc(elevFmt(v) + unitSuffix());
+    const dot = ' <span class="er-dim">·</span> ';
+    if (!sel.length) {
+        return '<div><b>' + _esc(e.name || 'Wall') + '</b>' + L(elevResolvedWallW) + ' × ' + L(elevResolvedWallH)
+            + dot + fr.length + (fr.length === 1 ? ' frame' : ' frames') + '</div>';
+    }
+    if (sel.length > 1) {
+        const x0 = Math.min.apply(null, sel.map(f => f.x)), x1 = Math.max.apply(null, sel.map(f => f.x + f.w));
+        const y0 = Math.min.apply(null, sel.map(f => f.y)), y1 = Math.max.apply(null, sel.map(f => f.y + f.h));
+        return '<div><b>' + sel.length + ' frames</b>' + _esc(sel.map(f => f.letter).filter(Boolean).join(', ')) + '</div>'
+            + '<div>' + L(x1 - x0) + ' × ' + L(y1 - y0) + ' overall' + dot + 'centre ' + L((y0 + y1) / 2) + ' AFF</div>';
+    }
+    const f = sel[0];
+    const row = (dashProjectData || []).find(r => r && r.id === f.id) || null;
+    let h = '<div><b>' + _esc(f.id || f.letter || 'Frame') + '</b>' + _esc((row && row.product) || '') + (f.letter ? (row && row.product ? dot : '') + 'frame ' + _esc(f.letter) : '') + '</div>';
+    h += '<div>' + L(f.w) + ' × ' + L(f.h) + dot + 'centre ' + L(f.y + f.h / 2) + ' AFF' + dot + L(f.x) + ' from left</div>';
+    if (row) {
+        const u = (typeof dashUnit !== 'undefined' ? dashUnit : 'in');
+        const bits = [];
+        const plain = (typeof _isFlatGraphic === 'function' && _isFlatGraphic(row)) || (typeof _isSourcedObject === 'function' && _isSourcedObject(row));
+        if (!plain) {
+            if (row.fCode) bits.push(row.fCode);
+            if (row.m1A) bits.push('Mat ' + (row.m1T || 0) + (u === 'in' ? '"' : ' ' + u) + (row.m1ColorName ? ' ' + row.m1ColorName : ''));
+        } else if (row.material) bits.push(row.material);
+        if (row.location) bits.push(row.location);
+        const who = [row.artworkTitle, row.artist].filter(Boolean).join(', ');
+        if (who) bits.push(who);
+        if (bits.length) h += '<div>' + bits.map(_esc).join(dot) + '</div>';
+        h += '<div class="er-acts">' + (plain ? '' : '<a data-er="frame" title="Pick a moulding from the frame library for this piece">Change frame</a>')
+            + '<a data-er="all" title="Size, mats, glass, hardware, print file and everything else for this piece, in Items. A button there brings you back.">Details</a></div>';
+    }
+    return h;
+}
+function _elevReadoutPlace(el) {
+    const area = document.getElementById('scrollArea');
+    if (!el || !area) return;
+    const r = area.getBoundingClientRect();
+    if (!(r.width > 0)) return;
+    el.style.left = Math.round(r.left + 16) + 'px';
+    el.style.bottom = Math.round((window.innerHeight || 0) - r.bottom + 14) + 'px';
+}
+function _elevReadoutSync() {
+    const view = document.getElementById('view-elevation');
+    if (!view) return;
+    let el = document.getElementById('elevReadout');
+    if (!el) {
+        el = document.createElement('div'); el.id = 'elevReadout'; el.className = 'elev-readout';
+        el.onclick = (ev) => {
+            const a = ev.target && ev.target.closest ? ev.target.closest('[data-er]') : null; if (!a) return;
+            const f = (elevFrames || []).filter(x => x && x.active && x.selected)[0];
+            const row = f ? (dashProjectData || []).find(r => r && r.id === f.id) : null; if (!row) return;
+            if (a.getAttribute('data-er') === 'frame') { const idx = _pieceRowIndex(row); if (idx < 0) return; try { selectDashRow(idx); } catch (e) {} openFrameBrowser(); }
+            else _pieceOpenAll(row, 'elev');
+        };
+        view.appendChild(el);
+        try { const area = document.getElementById('scrollArea'); if (area && typeof ResizeObserver === 'function') new ResizeObserver(() => _elevReadoutPlace(el)).observe(area); } catch (e) {}
+        try { window.addEventListener('resize', () => _elevReadoutPlace(el)); } catch (e) {}
+    }
+    const html = _elevReadoutHtml();
+    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+    _elevReadoutPlace(el);
+}
+
+// ── EDIT A WALL WHERE YOU SEE IT (20.92) ────────────────────────────────────
+// "You're in Deck Studio and you want to update the elevations... you have to jump back to
+// the Elevations tab" (Sally, and Jordan). Figma, SketchUp and Blender all edit a thing
+// where it is shown: double-click to go in, Done to come out. The wall editor is one view,
+// so going in is the same trip as before (_dsJumpToWall, return keyed on the page), made to
+// FEEL like zooming into the drawing: the elevation grows out of the drawing on the page,
+// the view tabs and wall list step back so the wall is all there is, and a Done bar takes
+// you back to the same page, which redraws with the change. Leaving any other way (a view
+// tab, the old Back bar) ends the mode too.
+const FOCUS_EDIT_MS = 260;
+const FOCUS_EDIT_BAR_ROOM = 64;   // px kept clear under the wall for the Done bar
+function _dsEditWallInPlace(desc, elevId, fromEl) {
+    if (!desc || !elevId) return false;
+    let from = null;
+    try { from = fromEl && fromEl.getBoundingClientRect ? fromEl.getBoundingClientRect() : null; } catch (e) {}
+    if (!_dsJumpToWall(desc, elevId)) return false;
+    _focusEditBegin(from);
+    return true;
+}
+function _focusEditOn() { return document.documentElement.classList.contains('focus-edit'); }
+function _focusEditMotion() {
+    try { return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return true; }
+}
+function _focusEditBegin(from) {
+    const root = document.documentElement;
+    root.classList.add('focus-edit');
+    const view = document.getElementById('view-elevation');
+    if (!view) return;
+    let bar = document.getElementById('focusEditBar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'focusEditBar'; bar.setAttribute('data-export-skip', '1'); bar.setAttribute('data-html2canvas-ignore', 'true'); view.appendChild(bar); }
+    const el = elevations[currentElevIndex];
+    const back = (_viewReturn && _viewReturn.title) || 'the deck';
+    bar.innerHTML = '';
+    const lbl = document.createElement('span'); lbl.className = 'focus-edit-label';
+    lbl.innerHTML = 'Editing <b>' + _esc((el && el.name) || 'this wall') + '</b> for ' + _esc(back);
+    const done = document.createElement('button'); done.type = 'button'; done.id = 'focusEditDone'; done.className = 'action-btn';
+    done.textContent = 'Done'; done.title = 'Back to ' + back + '. Your changes are already saved.';
+    done.onclick = () => _focusEditEnd();
+    bar.appendChild(lbl); bar.appendChild(done);
+    try { drawElevAll(); } catch (e) {}   // the wall list stepped back: refit the wall
+    // Centred under the wall, not across the whole view (the side panel is part of it).
+    try {
+        const wsEl = document.getElementById('scrollArea');
+        const vb = view.getBoundingClientRect(), wb = wsEl ? wsEl.getBoundingClientRect() : null;
+        if (wb && wb.width > 0) bar.style.left = ((wb.left - vb.left) + wb.width / 2) + 'px';
+    } catch (e) {}
+    // Grow out of the drawing that was double-clicked.
+    const ws = document.getElementById('scrollArea');
+    if (from && ws && ws.animate && _focusEditMotion()) {
+        const b = ws.getBoundingClientRect();
+        if (b.width > 0 && b.height > 0 && from.width > 0) {
+            const s = Math.max(0.15, Math.min(1, from.width / b.width));
+            const dx = (from.left + from.width / 2) - (b.left + b.width / 2), dy = (from.top + from.height / 2) - (b.top + b.height / 2);
+            try { ws.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')', opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: FOCUS_EDIT_MS, easing: 'cubic-bezier(.2,.7,.2,1)' }); } catch (e) {}
+        }
+    }
+}
+// Done: back to the page. silent = the mode is just being cleared (left by another route).
+function _focusEditEnd(silent) {
+    const was = _focusEditOn();
+    document.documentElement.classList.remove('focus-edit');
+    const bar = document.getElementById('focusEditBar'); if (bar) bar.remove();
+    if (silent || !was) return;
+    _takeReturnTrip();
+    const c = document.getElementById('dsCenter');
+    if (c && c.animate && _focusEditMotion()) { try { c.animate([{ transform: 'scale(1.06)', opacity: 0.5 }, { transform: 'none', opacity: 1 }], { duration: FOCUS_EDIT_MS, easing: 'cubic-bezier(.2,.7,.2,1)' }); } catch (e) {} }
 }
 
 // Elevation -> dashboard, the "Edit Master" button on a frame row. This jump already
@@ -45463,6 +47134,7 @@ function _jumpToCodes() {
 // Take the trip back, whichever trip it is. Cleared FIRST, so a failure part way through
 // cannot leave a bar pointing at somewhere we have already left.
 function _takeReturnTrip() {
+    try { _focusEditEnd(true); } catch (e) {}
     const back = _viewReturn;
     _viewReturn = null;
     if (!back) return;
@@ -45477,6 +47149,8 @@ function _takeReturnTrip() {
         // CURRENT list. Falling back to the first install page beats landing on page one.
         try { _dsRefresh(); } catch (e) {}
         try { _dsRestoreSel(back.key, 'spec'); } catch (e) {}
+        // 20.97: and once the deck has its real size, the page takes it (see _dsCenterRefit).
+        try { requestAnimationFrame(() => { try { _dsCenterRefit(); } catch (e) {} }); } catch (e) {}
     } else if (back.view === 'dashboard' && back.rowId) {
         const rows = (typeof dashProjectData !== 'undefined' ? dashProjectData : []);
         let i = back.row ? rows.indexOf(back.row) : -1;
@@ -45607,7 +47281,7 @@ function _dsElevGuidesInto(parent, desc) {
             // Rebuild THIS page first so the change is visible where it was made, then let
             // the rail catch up. _elevGuidesChanged has already dropped the caches.
             try { if (typeof _dsBuilt !== 'undefined') delete _dsBuilt[_deckPageKey(desc)]; } catch (e) {}
-            _dsRenderTools(); _dsRenderCenter(); _dsPriorityRerender(desc);
+            _igPanelRedraw(desc);
         };
         grid.appendChild(b);
     });
@@ -45625,7 +47299,7 @@ function _igCloseupPanelInto(body, desc, ovKey, secLbl) {
     const j = Math.max(0, desc._igClose || 0);
     const list = () => (_igCfg(ovKey).closeups || []).slice();
     const pk = _deckPageKey(desc);
-    const redraw = () => { try { delete _dsBuilt[pk]; } catch (e) {} _dsRenderTools(); _dsRenderCenter(); _dsPriorityRerender(desc); };
+    const redraw = () => { try { delete _dsBuilt[pk]; } catch (e) {} _igPanelRedraw(desc); };
     const put = (patch) => { const l = list(); if (!l[j]) return; l[j] = Object.assign({}, l[j], patch); setIgCloseups(ovKey, l); redraw(); };
     const v = list()[j] || IG_CLOSE_DEFAULT;
     secLbl('Close-up view', 'Drag on the page to move the drawing; scroll on it to zoom (Shift for finer steps). The view is this page\u2019s own; the drawing and what it shows follow the wall page.');
@@ -45683,7 +47357,7 @@ function _dsCloseupWire(page, desc, w, hh) {
         list[j] = nv;
         setIgCloseups(ovKey, list);
         try { delete _dsBuilt[pk]; } catch (e) {}
-        _dsRenderTools(); _dsRenderCenter(); _dsPriorityRerender(desc);
+        _igPanelRedraw(desc);
     };
     ov.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
@@ -45721,26 +47395,163 @@ function _igPageHideInto(body, desc, ovKey, secLbl) {
     const hidden = _igCfg(ovKey).hideGuides || [];
     const items = IG_PAGE_HIDE.filter(h => vis[h[0]] || hidden.indexOf(h[0]) >= 0);
     if (!items.length) return;
-    secLbl('Show on this page', 'Untick to leave something off this page only. The list is what the Elevations tab shows; turn a guide on there to offer it here. The scale figure, hidden, also lets the wall draw bigger.');
+    // ONE LINE UNTIL OPENED (21.22), like Installation notes: seven ticks, open on every
+    // install and breaker page, were what pushed the panel past the screen. The line says
+    // how many are off. A close-up page, where this is nearly the whole panel, opens it.
+    const nOff = items.filter(h => hidden.indexOf(h[0]) >= 0).length;
+    const fold = document.createElement('details'); fold.className = 'ig-notes-fold ig-show-fold'; fold.id = 'igShowFold';
+    fold.open = !!_igShowOpen || desc._igCloses > 0;
+    fold.addEventListener('toggle', () => { if (!(desc._igCloses > 0)) _igShowOpen = fold.open; });
+    const sum = document.createElement('summary');
+    sum.appendChild(document.createTextNode('Show on this page'));
+    const chip = document.createElement('span'); chip.className = 'ig-notes-n'; chip.id = 'igShowCount';
+    chip.textContent = nOff ? (nOff + ' off') : 'all';
+    sum.appendChild(chip);
+    sum.appendChild(_dsHelpDot('Untick to leave something off this page only. The list is what the Elevations tab shows; turn a guide on there to offer it here. The scale figure, hidden, also lets the wall draw bigger.'));
+    fold.appendChild(sum);
+    body.appendChild(fold);
     const grid = document.createElement('div');
     grid.className = 'ig-page-hide';
-    grid.style.cssText = 'display:grid; grid-template-columns:1fr 1fr; gap:2px 8px; font-size:var(--fs-60);';
+    // ONE COLUMN (21.01): two columns of 110px cut "Floor / ceiling" and "Group dimensions" short.
+    grid.style.cssText = 'display:grid; grid-template-columns:1fr; gap:3px; font-size:var(--fs-65);';
     items.forEach(h => {
         const lab = document.createElement('label');
         lab.title = h[2];
-        lab.style.cssText = 'display:flex; align-items:center; gap:5px; cursor:pointer; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
+        lab.style.cssText = 'display:flex; align-items:center; gap:6px; cursor:pointer; min-width:0;';
         const cb = document.createElement('input'); cb.type = 'checkbox';
         cb.setAttribute('data-ig-hide', h[0]);
         cb.checked = hidden.indexOf(h[0]) < 0;
         cb.onchange = () => {
             setIgPageHide(ovKey, h[0], !cb.checked);
             try { if (typeof _dsBuilt !== 'undefined') delete _dsBuilt[_deckPageKey(desc)]; } catch (e) {}
-            _dsRenderTools(); _dsRenderCenter(); _dsPriorityRerender(desc);
+            _igPanelRedraw(desc);
         };
         lab.appendChild(cb); lab.appendChild(document.createTextNode(h[1]));
         grid.appendChild(lab);
     });
-    body.appendChild(grid);
+    grid.style.marginTop = '6px';
+    fold.appendChild(grid);
+}
+// A SETTING CHANGED ON AN INSTALL OR BREAKER PAGE (20.97). It used to redraw the centre and
+// queue the rail's thumbnail at once; the thumbnail job raises _igNoCapture for as long as it
+// runs, so the centre's own render, still waiting on its capture, was told it could not
+// capture and stayed on "Updating this elevation drawing..." until something else built the
+// page. Pick a new layout and the drawing vanished. Now the page is built the way the
+// auto-refresh builds it (capture first, then the rail), so the change lands where it was made.
+function _igPanelRedraw(desc) {
+    _dsRenderTools(); _dsRenderCenter();
+    try { _dsQueuePreview(); } catch (e) {}
+}
+// ── A BREAKER PAGE SHOWS WHAT IT CAN BE (20.97, an overview since 21.00) ─────
+// "This page can have a lot of potential ... I'm not sure if the potential is clear.
+// Elevation notes is a lot but it's not clear where they can go. Maybe having a preview of
+// all the different layouts you can have with this page" (Jordan). 20.97 put eight picture
+// buttons in the panel; "I wanted this more of an overview of what you could do, not actual
+// buttons ... this adds to the clutter". So the panel keeps its one Layout dropdown, and a
+// "See all layouts" link opens a read-only sheet: a sketch of each arrangement and the
+// controls that make it, with the page's current one marked. The sketch follows the
+// renderer's rules (title top-left; one left column reading legend, notes, plan; the drawing
+// bottom-right; notes on the right take width off the drawing; full width puts the notes
+// beside the title): change where the renderer puts something, change the sketch.
+let _igShowOpen = false;    // the Show on this page fold, for the session (21.22)
+let _igNotesOpen = false;   // the Installation notes fold, open or shut, for the session (21.01)
+const IG_BREAKER_LAYOUTS = [
+    { key: 'elev', name: 'The drawing alone', how: 'Layout: Elev only. Nothing ticked under Legend or Installation notes.', set: { variant: 'elevOnly', legend: false, notes: false } },
+    { key: 'legend', name: 'With a legend', how: 'Tick Letter legend. Sizes and image codes go down the left, off the drawing.', set: { variant: 'elevOnly', legend: true, notes: false } },
+    { key: 'plan', name: 'With the plan', how: 'Layout: Elev + plan. The floorplan sits bottom-left with this wall in red (needs a floorplan image).', set: { variant: 'elevPlan', legend: false, notes: false } },
+    { key: 'legendPlan', name: 'Legend and plan', how: 'Elev + plan, and tick Letter legend.', set: { variant: 'elevPlan', legend: true, notes: false } },
+    { key: 'notes', name: 'Notes on the left', how: 'Tick any Installation notes. On a breaker they sit down the left, under the title.', set: { variant: 'elevOnly', legend: false, notes: true, noteSide: 'left' } },
+    { key: 'notesRight', name: 'Notes on the right', how: 'Click the note block on the page and set Side: Right. It takes a column off the drawing.', set: { variant: 'elevOnly', legend: true, notes: true, noteSide: 'right' } },
+    { key: 'sheet', name: 'Full install sheet', how: 'Elev + plan, Letter legend and notes: legend, notes and plan down the left.', set: { variant: 'elevPlan', legend: true, notes: true, noteSide: 'left' } },
+    { key: 'wide', name: 'Full width', how: 'Layout: Full width. A long wall across the page; notes go beside the title.', set: { variant: 'elevWide' } }
+];
+// Notes count as ON only when the page would really print some.
+function _igLayoutState(cfg, elev) {
+    return { variant: cfg.variant, legend: !!cfg.legend, notes: _installNoteLines(elev).length > 0, noteSide: cfg.noteSide };
+}
+function _igLayoutMatch(L, st) {
+    const set = L.set;
+    if (set.variant !== st.variant) return false;
+    if (set.legend !== undefined && set.legend !== st.legend) return false;
+    if (set.notes !== undefined && set.notes !== st.notes) return false;
+    if (set.notes && set.noteSide && set.noteSide !== st.noteSide) return false;
+    return true;
+}
+// The sketch, in the page's own 936 x 540 points.
+function _igLayoutSketch(set, notesOn) {
+    const wide = set.variant === 'elevWide';
+    const legend = !wide && !!set.legend;
+    const plan = !wide && set.variant === 'elevPlan';
+    const notes = set.notes === undefined ? !!notesOn : !!set.notes;
+    const notesRight = notes && !wide && set.noteSide === 'right';
+    const notesLeft = notes && !wide && !notesRight;
+    const o = [];
+    const r = (x, y, w, h, a) => o.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" ' + a + '/>');
+    const lines = (x, y, w, n, gap) => { for (let i = 0; i < n; i++) r(x, y + i * gap, i === n - 1 ? w * 0.6 : w, 9, 'fill="#c4c4c4"'); };
+    r(0, 0, 936, 540, 'fill="#ffffff"');
+    r(36, 34, 170, 26, 'fill="#1f1f1f"');
+    r(36, 70, 120, 12, 'fill="#a3a3a3"');
+    r(36, 506, 864, 3, 'fill="#e2e2e2"');
+    let y = 110;
+    if (legend) {
+        for (let i = 0; i < 3; i++) { r(36, y, 20, 20, 'fill="#1f1f1f"'); lines(66, y + 1, 130, 2, 15); y += 44; }
+        y += 6;
+    }
+    if (notesLeft) { r(36, y, 92, 12, 'fill="#c0392b"'); lines(36, y + 22, 170, 4, 17); y += 100; }
+    if (plan) {
+        r(36, 380, 180, 116, 'fill="#e7eef7" stroke="#9db4cf" stroke-width="3"');
+        r(60, 404, 70, 40, 'fill="none" stroke="#9db4cf" stroke-width="3"');
+        r(150, 430, 46, 50, 'fill="none" stroke="#9db4cf" stroke-width="3"');
+        o.push('<circle cx="104" cy="444" r="9" fill="#e53935"/>');
+    }
+    // The drawing region, bottom-right.
+    let rx = 250, ry = 100, rw = 650, rh = 390;
+    if (notesRight) { r(752, 34, 92, 12, 'fill="#c0392b"'); lines(752, 56, 148, 6, 17); rw = 480; }
+    if (wide) {
+        rx = 36; ry = notes ? 150 : 110; rw = 864; rh = 490 - ry;
+        if (notes) { r(560, 34, 92, 12, 'fill="#c0392b"'); lines(560, 56, 340, 3, 17); }
+    }
+    const aspect = wide ? 3.2 : 1.33;
+    let ww = rw - 26, wh = ww / aspect;
+    if (wh > rh - 26) { wh = rh - 26; ww = wh * aspect; }
+    const wx = rx + rw - ww, wy = ry + rh - wh;
+    o.push('<path d="M' + (wx) + ' ' + (wy - 16) + 'H' + (wx + ww) + 'M' + (wx - 16) + ' ' + wy + 'V' + (wy + wh) + '" stroke="#e53935" stroke-width="4" fill="none"/>');
+    r(wx, wy, ww, wh, 'fill="#f6f6f6" stroke="#8a8a8a" stroke-width="3"');
+    const n = wide ? 5 : 3, fw = ww * (wide ? 0.11 : 0.16), fh = fw * 1.3, gap = fw * 0.25;
+    const tot = n * fw + (n - 1) * gap, fx0 = wx + (ww - tot) / 2, fy = wy + wh * 0.42 - fh / 2;
+    for (let i = 0; i < n; i++) r(fx0 + i * (fw + gap), fy, fw, fh, 'fill="#e2e2e2" stroke="#1f1f1f" stroke-width="7"');
+    return '<svg viewBox="0 0 936 540" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' + o.join('') + '</svg>';
+}
+// The overview sheet. Read-only on purpose: the controls stay where they are.
+function _igLayoutOverview(desc, cfg) {
+    const old = document.getElementById('igLayoutOverview'); if (old) old.remove();
+    const ei = _dsPageElevIdx(desc);
+    const st = _igLayoutState(cfg, ei >= 0 ? elevations[ei] : null);
+    const m = document.createElement('div'); m.id = 'igLayoutOverview';
+    m.className = 'frame-modal'; m.setAttribute('data-modal-backdrop', '');
+    m.style.cssText = 'display:flex; z-index:100010;';
+    const card = document.createElement('div'); card.className = 'ig-ov-card';
+    card.innerHTML = '<div class="ig-ov-head"><h3>What a breaker page can show</h3>'
+        + '<p>Every arrangement uses the controls already in the panel. The one marked is this page now.</p></div>';
+    const grid = document.createElement('div'); grid.className = 'ig-layouts';
+    IG_BREAKER_LAYOUTS.forEach(L => {
+        const on = _igLayoutMatch(L, st);
+        const it = document.createElement('figure');
+        it.className = 'ig-layout' + (on ? ' active' : '');
+        it.setAttribute('data-ig-layout', L.key);
+        it.innerHTML = _igLayoutSketch(L.set, st.notes)
+            + '<figcaption><b>' + _esc(L.name) + (on ? ' <span class="ig-now">This page</span>' : '') + '</b><span>' + _esc(L.how) + '</span></figcaption>';
+        grid.appendChild(it);
+    });
+    card.appendChild(grid);
+    const foot = document.createElement('div'); foot.className = 'ig-ov-foot';
+    const done = document.createElement('button'); done.type = 'button'; done.className = 'action-btn';
+    done.textContent = 'Close'; done.setAttribute('data-modal-close', ''); done.onclick = () => m.remove();
+    foot.appendChild(done); card.appendChild(foot);
+    m.appendChild(card);
+    m.addEventListener('mousedown', (e) => { if (e.target === m) m.remove(); });
+    document.body.appendChild(m);
+    return m;
 }
 function _dsInstallGuideControls(body, desc, opts) {
     opts = opts || {};
@@ -45758,7 +47569,7 @@ function _dsInstallGuideControls(body, desc, opts) {
     const commit = (patch) => {
         _igSet(patch, scope === 'page' ? ovKey : null, _igIsBreaker);
         try { if (typeof _dsBuilt !== 'undefined') delete _dsBuilt[_deckPageKey(desc)]; } catch (e) {}
-        _dsRenderTools(); _dsRenderCenter(); _dsPriorityRerender(desc);
+        _igPanelRedraw(desc);
     };
     // THE GUIDES FIRST. This panel is titled "Elevation measurements", and which
     // measurements appear was the one thing on it you had to leave Deck Studio to change.
@@ -45775,10 +47586,14 @@ function _dsInstallGuideControls(body, desc, opts) {
             j.style.cssText = "width:100%; height:24px; margin-top:8px; font-size:var(--fs-60); font-weight:700;"
                 + " display:flex; align-items:center; justify-content:center; gap:6px;";
             const _nm = ((elevations[_ei] && elevations[_ei].name) || ("Elevation " + (_ei + 1)));
-            j.title = "Open this wall in the Elevations tab to move the character or adjust a dimension. A button to come straight back here appears there.";
+            j.title = "Edit this wall right here: it opens full size, and Done brings you back to this page.";
             j.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>'
-                + '<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Edit ' + _esc(_nm) + ' in Elevations</span>';
-            j.onclick = () => _dsJumpToElevation(desc);
+                + '<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Edit ' + _esc(_nm) + '</span>';
+            j.onclick = () => {
+                // 20.92: grows out of the drawing on the page, and Done comes back here.
+                const from = (document.querySelector('#dsCenter .ds-wall-edit') || j).getBoundingClientRect();
+                if (_dsJumpToElevation(desc)) _focusEditBegin(from);
+            };
             body.appendChild(j);
         }
     }
@@ -45788,7 +47603,8 @@ function _dsInstallGuideControls(body, desc, opts) {
     // beside the label, which costs 14px and is read when it is wanted.
     const secLbl = (txt, help) => {
         const d = document.createElement('div');
-        d.style.cssText = 'display:flex; align-items:center; font-size:var(--fs-60); text-transform:uppercase; letter-spacing:0.5px; color:var(--text-muted); margin:8px 0 4px;';
+        // Sentence case (21.01): small capitals at this size were the hardest text on the panel to read.
+        d.style.cssText = 'display:flex; align-items:center; font-size:var(--fs-65); font-weight:600; color:var(--text-muted); margin:10px 0 4px;';
         d.appendChild(document.createTextNode(txt));
         if (help) d.appendChild(_dsHelpDot(help));
         body.appendChild(d);
@@ -45808,7 +47624,7 @@ function _dsInstallGuideControls(body, desc, opts) {
         pairs.forEach(([v, l]) => {
             const on = cur === v;
             const b = document.createElement('button'); b.textContent = l;
-            b.style.cssText = 'flex:1; min-width:0; height:22px; font-size:var(--fs-55); border-radius:var(--r-4); cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (on ? 'var(--ui-active)' : 'var(--bg-input)') + '; color:' + (on ? '#fff' : 'var(--text-main)') + ';';
+            b.style.cssText = 'flex:1; min-width:0; height:22px; font-size:var(--fs-55); border-radius:var(--r-4); cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (on ? 'var(--ui-active)' : 'var(--bg-input)') + '; color:' + (on ? 'var(--on-accent)' : 'var(--text-main)') + ';';
             b.onclick = () => onPick(v);
             r.appendChild(b);
         });
@@ -45820,11 +47636,11 @@ function _dsInstallGuideControls(body, desc, opts) {
     // Apply-to scope.
     secLbl('Apply changes to');
     const scRow = document.createElement('div'); scRow.style.cssText = 'display:flex; gap:5px; margin-bottom:4px;';
-    [['all', 'All install pages'], ['page', 'This page only']].forEach(([v, l]) => {
+    [['all', _igIsBreaker ? 'All breaker pages' : 'All install pages'], ['page', 'This page only']].forEach(([v, l]) => {
         const b = document.createElement('button'); b.textContent = l;
         const on = scope === v;
-        b.style.cssText = 'flex:1; height:22px; font-size:var(--fs-60); border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (on ? 'var(--ui-active)' : 'var(--bg-input)') + '; color:' + (on ? '#fff' : 'var(--text-main)') + ';';
-        b.onclick = () => { scope = v; _igPanelScope[ovKey] = v; Array.from(scRow.children).forEach((c, ci) => { const onC = (ci === (v === 'all' ? 0 : 1)); c.style.borderColor = onC ? 'var(--ui-active)' : 'var(--border-color)'; c.style.background = onC ? 'var(--ui-active)' : 'var(--bg-input)'; c.style.color = onC ? '#fff' : 'var(--text-main)'; }); };
+        b.style.cssText = 'flex:1; height:22px; font-size:var(--fs-60); border-radius:var(--r-4); cursor:pointer; border:1px solid ' + (on ? 'var(--ui-active)' : 'var(--border-color)') + '; background:' + (on ? 'var(--ui-active)' : 'var(--bg-input)') + '; color:' + (on ? 'var(--on-accent)' : 'var(--text-main)') + ';';
+        b.onclick = () => { scope = v; _igPanelScope[ovKey] = v; Array.from(scRow.children).forEach((c, ci) => { const onC = (ci === (v === 'all' ? 0 : 1)); c.style.borderColor = onC ? 'var(--ui-active)' : 'var(--border-color)'; c.style.background = onC ? 'var(--ui-active)' : 'var(--bg-input)'; c.style.color = onC ? 'var(--on-accent)' : 'var(--text-main)'; }); };
         scRow.appendChild(b);
     });
     body.appendChild(scRow);
@@ -45839,7 +47655,7 @@ function _dsInstallGuideControls(body, desc, opts) {
         rb.setAttribute('data-ig-reset', '1');
         rb.title = 'Drop this page’s own settings so it follows the rest of the install pages again.';
         rb.style.cssText = 'margin-left:auto; height:20px; padding:0 8px; font-size:var(--fs-55); border-radius:var(--r-4); cursor:pointer; border:1px solid var(--border-color); background:var(--bg-input); color:var(--text-main);';
-        rb.onclick = () => { _igClearPage(ovKey); _igPanelScope[ovKey] = 'all'; try { if (typeof _dsBuilt !== 'undefined') delete _dsBuilt[_deckPageKey(desc)]; } catch (e) {} _dsRenderTools(); _dsRenderCenter(); _dsPriorityRerender(desc); };
+        rb.onclick = () => { _igClearPage(ovKey); _igPanelScope[ovKey] = 'all'; try { if (typeof _dsBuilt !== 'undefined') delete _dsBuilt[_deckPageKey(desc)]; } catch (e) {} _igPanelRedraw(desc); };
         own.appendChild(rb);
         body.appendChild(own);
     }
@@ -45850,12 +47666,19 @@ function _dsInstallGuideControls(body, desc, opts) {
     // do that job now without also making the setting unreachable.
     const _igVariantMode = (opts.variants === false) ? 'none' : ((opts.variants === 'breaker') ? 'breaker' : 'full');
     if (_igVariantMode !== 'none') {
-        secLbl('Layout', 'Elev only prints the drawing alone. Elev + plan adds the floorplan bottom-left, under the legend and the notes. Full width runs the wall across the whole page under the title, with the notes beside the title (no legend or plan): for a long wall such as a timeline.');
+        const _lyLbl = secLbl('Layout', 'Elev only prints the drawing alone. Elev + plan adds the floorplan bottom-left, under the legend and the notes. Full width runs the wall across the whole page under the title, with the notes beside the title (no legend or plan): for a long wall such as a timeline.');
+        // 21.00: what this page can look like, as an overview (never more buttons here).
+        if (opts.variants === 'breaker') {
+            const lk = document.createElement('button'); lk.type = 'button'; lk.id = 'igLayoutsLink'; lk.className = 'ig-ov-link';
+            lk.textContent = 'See all layouts'; lk.title = 'A sketch of every arrangement this page can have, and the controls that make it';
+            lk.onclick = () => _igLayoutOverview(desc, cfg());
+            _lyLbl.appendChild(lk);
+        }
         const opt = (_igVariantMode === 'breaker')
             ? [['elevOnly', 'Elev only'], ['elevPlan', 'Elev + plan'], ['elevWide', 'Full width']]
             : [['elevOnly', 'Elev only'], ['elevPlan', 'Elev + plan'], ['elevFrames', 'Elev + frames'], ['elevWide', 'Full width']];
         // A DROPDOWN (19.83): four buttons in the panel's width cut every name but the first
-        // to "Elev + ...".
+        // to "Elev + ...". A BREAKER shows its layouts as pictures instead (20.97).
         selRow(opt, cfg().variant, (v) => commit({ variant: v }), 'igLayoutSel');
         // ACROSS PAGES (19.80): a long wall zoomed onto 2 or 3 pages, so the mural is drawn
         // bigger against numbers that stay their size. Install-guide wall pages, Full width.
@@ -45872,9 +47695,10 @@ function _dsInstallGuideControls(body, desc, opts) {
         if (('' + ovKey).indexOf('elev:') === 0) {
             const _el = elevations[_dsPageElevIdx(desc)];
             const _nd = _el ? _igDetailPlan(_el).n : 0;
-            secLbl('Detail pages', 'Adds pages after this one with the wall zoomed to the full height of the safety guides, panning left to right a section per page. No title, subheading or installation notes on them: just the drawing, a caption and the footer. The numbers zoom with the drawing, so they print bigger than on this page. The cuts fall in the gaps between pieces. Number size applies to them too.');
+            const _dpL = secLbl('Detail pages', 'Adds pages after this one with the wall zoomed to the full height of the safety guides, panning left to right a section per page. No title, subheading or installation notes on them: just the drawing, a caption and the footer. The numbers zoom with the drawing, so they print bigger than on this page. The cuts fall in the gaps between pieces. Number size applies to them too.');
+            // ON THE LABEL'S LINE (21.22): a line of its own under the label cost a row.
             const lab = document.createElement('label');
-            lab.style.cssText = 'display:flex; align-items:center; gap:6px; font-size:var(--fs-65); cursor:pointer;';
+            lab.style.cssText = 'display:flex; align-items:center; gap:5px; margin-left:auto; font-weight:400; color:var(--text-main); cursor:pointer;';
             const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'igDetailToggle'; cb.checked = !!cfg().detail;
             cb.onchange = () => {
                 _igSet({ detail: cb.checked }, scope === 'page' ? ovKey : null, false);
@@ -45883,15 +47707,17 @@ function _dsInstallGuideControls(body, desc, opts) {
                 _dsRenderTools(); _dsRenderCenter();
             };
             lab.appendChild(cb);
-            lab.appendChild(document.createTextNode('Zoomed detail pages after this one' + (_nd ? ' (' + _nd + ')' : '')));
-            body.appendChild(lab);
+            lab.appendChild(document.createTextNode(_nd ? ('After this one (' + _nd + ')') : 'After this one'));
+            _dpL.appendChild(lab);
             // FULL-BLEED CLOSE-UPS (19.85).
             const _nc = (cfg().closeups || []).length;
-            secLbl('Close-up pages', 'Adds a full-bleed page after the detail pages: the drawing runs off every edge, with no title, caption or footer. Select it and drag on the page to move the drawing, scroll to zoom. Add as many as you need, each with its own view.');
+            const _cuL = secLbl('Close-up pages', 'Adds a full-bleed page after the detail pages: the drawing runs off every edge, with no title, caption or footer. Select it and drag on the page to move the drawing, scroll to zoom. Add as many as you need, each with its own view.');
             const ab = document.createElement('button');
             ab.type = 'button'; ab.id = 'igCloseAdd'; ab.className = 'action-btn btn-secondary';
-            ab.style.cssText = 'width:100%; height:24px; font-size:var(--fs-60);';
-            ab.textContent = '+ Add close-up page' + (_nc ? ' (' + _nc + ' now)' : '');
+            ab.style.cssText = 'margin-left:auto; width:auto; flex:0 0 auto; height:22px; padding:0 10px; font-size:var(--fs-60);';
+            _cuL.style.whiteSpace = 'nowrap';
+            ab.textContent = '+ Add' + (_nc ? ' (' + _nc + ' now)' : '');
+            ab.title = 'Add a full-bleed close-up page after this one';
             ab.onclick = () => {
                 const list = (cfg().closeups || []).slice(); list.push(Object.assign({}, IG_CLOSE_DEFAULT));
                 setIgCloseups(ovKey, list);
@@ -45899,7 +47725,7 @@ function _dsInstallGuideControls(body, desc, opts) {
                 _dsRefresh(); _dsRestoreSel(nk, 'spec');
                 _dsRenderTools(); _dsRenderCenter();
             };
-            body.appendChild(ab);
+            _cuL.appendChild(ab);
         }
         if (cfg().variant !== 'elevOnly' && cfg().variant !== 'elevWide') {
             secLbl('Plan view', 'Prints bottom-left, under the legend and notes, with the placement\u2019s pin and wall line marked in red. Needs a floorplan image on this level.');
@@ -45907,16 +47733,18 @@ function _dsInstallGuideControls(body, desc, opts) {
         }
     }
     // Sliders — frame thumbnail size, legend width, section spacing, plan size.
+    // LABEL, TRACK AND VALUE ON ONE LINE (21.22): a label above every track was a row each.
     const slider = (labelTxt, min, max, step, val, fmt, onPick, help) => {
-        secLbl(labelTxt, help);
-        const r = document.createElement('div'); r.style.cssText = 'display:flex; gap:7px; align-items:center;';
+        const r = secLbl(labelTxt, help);
+        r.classList.add('ig-slider-row');
+        r.style.gap = '7px'; r.style.margin = '8px 0 0';
+        r.firstChild && r.firstChild.nodeType === 3 && (() => { const t = document.createElement('span'); t.className = 'ig-slider-lbl'; t.textContent = r.firstChild.nodeValue; r.replaceChild(t, r.firstChild); })();
         const s = document.createElement('input'); s.type = 'range'; s.min = min; s.max = max; s.step = step; s.value = val;
         s.style.cssText = 'flex:1;';
         const v = document.createElement('span'); v.textContent = fmt(val); v.style.cssText = 'min-width:34px; text-align:right; font-size:var(--fs-60); color:var(--text-muted);';
         s.oninput = () => { v.textContent = fmt(parseFloat(s.value)); };
         s.onchange = () => onPick(parseFloat(s.value));
         r.appendChild(s); r.appendChild(v);
-        body.appendChild(r);
     };
     if (opts.variants !== false && cfg().variant === 'elevFrames') {
         slider('Frame thumbnail size', 0.6, 1.8, 0.1, cfg().legendScale, (v) => Math.round(v * 100) + '%', (v) => commit({ legendScale: v }),
@@ -45999,9 +47827,29 @@ function _dsInstallGuideControls(body, desc, opts) {
     // Installation notes. Deck-wide on purpose, and deliberately NOT part of
     // _igCfg: that forces a fixed base for breaker pages so Install-guide globals
     // can't bleed onto them, and notes are the one thing that SHOULD reach both.
-    secLbl('Installation notes', 'Ticked notes print in a column beside the elevation on every install-guide and breaker page. '
-        + 'Click a note to read or edit its wording; + adds one of your own. Untick everything for no notes at all.');
-    _dsInstallNotesInto(body, desc);
+    // ONE LINE UNTIL OPENED (21.01). Seven tick boxes, Add note, a wording box, This page,
+    // Install sequence, Typical gap and the preview were the longest block on the page's
+    // panel, open on every page. Folded, the line says how many notes this page prints;
+    // open or shut is remembered for the session.
+    {
+        const _nw = (_dsPageElevIdx(desc) >= 0) ? elevations[_dsPageElevIdx(desc)] : null;
+        const _nOn = _installNoteLines(_nw).length;
+        const fold = document.createElement('details'); fold.className = 'ig-notes-fold'; fold.id = 'igNotesFold';
+        fold.open = !!_igNotesOpen;
+        fold.addEventListener('toggle', () => { _igNotesOpen = fold.open; });
+        const sum = document.createElement('summary');
+        sum.appendChild(document.createTextNode('Installation notes'));
+        const chip = document.createElement('span'); chip.className = 'ig-notes-n'; chip.id = 'igNotesCount';
+        chip.textContent = _nOn ? (_nOn + ' on') : 'none';
+        sum.appendChild(chip);
+        sum.appendChild(_dsHelpDot('Ticked notes print in a column beside the elevation on every install-guide and breaker page. '
+            + 'Click a note to read or edit its wording; + adds one of your own. Untick everything for no notes at all.'));
+        fold.appendChild(sum);
+        const inner = document.createElement('div'); inner.className = 'ig-notes-body';
+        fold.appendChild(inner);
+        body.appendChild(fold);
+        _dsInstallNotesInto(inner, desc);
+    }
     // THE SECOND JUMP BUTTON IS GONE. This panel offered two ways to the same wall:
     // "Edit <name> in Elevations" at the top, which records a return trip through
     // _dsJumpToElevation, and a plain "Go to elevations" here, which called switchView
@@ -48579,6 +50427,7 @@ async function _drawInstallGuidePage(doc, logos, pageNum, meta, arg, ctx) {
                     _capDrawPerson(doc, cap, ex, ey, ew, eh);
                     _drawElevAnnOps(doc, cap.vec, ex, ey, ew, eh);
                     _igDrawingBorder(doc, cap, elev, ex, ey, ew, eh);   // 20.66
+                    _specPlanRectAdd(doc, ex, ey, ew, eh, 0, elev, { big: true, noLink: true });   // double-click edits the wall (20.92)
                     // Under the drawing wherever it sits, ending on the wall's own right corner.
                     const _wallR = (cap.wallRightFrac > 0.5 && cap.wallRightFrac <= 1) ? ex + ew * cap.wallRightFrac : (ex + ew);
                     drawCaption(_elevCaptionText(elev, (_igParts > 1) ? ('Elevation, ' + (_igPart + 1) + ' of ' + _igParts) : 'Elevation'), _wallR, yBot - _slack / 2 - 2, 'right');
@@ -48606,6 +50455,7 @@ async function _drawInstallGuidePage(doc, logos, pageNum, meta, arg, ctx) {
                     // Lines and numbers as real vector text on top of the picture.
                     _drawElevAnnOps(doc, cap.vec, ex, ey, ew, eh);
                     _igDrawingBorder(doc, cap, elev, ex, ey, ew, eh);   // 20.66
+                    _specPlanRectAdd(doc, ex, ey, ew, eh, 0, elev, { big: true, noLink: true });   // double-click edits the wall (20.92)
                     // Right-aligned to the image's right edge. The capture is cropped to its
                     // content bounding box, and nothing sits right of the wall — the
                     // top wall-width dim spans exactly the wall — so that edge IS the
@@ -48698,6 +50548,7 @@ async function _drawInstallGuidePage(doc, logos, pageNum, meta, arg, ctx) {
                     // Lines and numbers as real vector text on top of the picture.
                     _drawElevAnnOps(doc, cap.vec, ex, ey, ew, eh);
                     _igDrawingBorder(doc, cap, elev, ex, ey, ew, eh);   // 20.66
+                    _specPlanRectAdd(doc, ex, ey, ew, eh, 0, elev, { big: true, noLink: true });   // double-click edits the wall (20.92)
                     // Right-aligned to the image's right edge. The capture is cropped to its
                     // content bounding box, and nothing sits right of the wall — the
                     // top wall-width dim spans exactly the wall — so that edge IS the
@@ -49311,6 +51162,10 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
     // happens to share the demo's item code would otherwise blank the spec column
     // on every card — see SPEC_TPL_DEMO_SALON.
     const SWATCH = !!(ctx && ctx.swatch);
+    // THE WORKBENCH SAMPLE (21.03) is a card that is FILLED: the same pinned layout and
+    // no per-page maps, but the real wall, plan crop and moulding photos where a card
+    // draws grey boxes. It brings its own wall and plan; it never reads the project's.
+    const SAMPLE = (SWATCH && ctx.sample) || null;
     const _artOnly = SWATCH ? false : _specArtOnly(r.id);
     const specs = buildSpecStrings(r);
     // AN OPTION'S PAGE SAYS WHICH OPTION IT IS (OPTION 4 · ALTERNATE FRAME SET), the
@@ -49366,7 +51221,7 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
         // A card's frame gets the wireframe treatment (flat grey block in the
         // opening, no letter) whatever the project is set to — the demo piece has
         // no artwork, and an empty transparent opening reads as a rendering failure.
-        const out = renderFrameToCanvas(dInches, swatch, { wireframe: SWATCH || _isWireframe(), dpi: _fd.dpi, shadowScale: _fd.shadowScale, pad: 0, artworkImg, artCrop: { zoom: r.artZoom, panX: r.artPanX, panY: r.artPanY } });
+        const out = renderFrameToCanvas(dInches, swatch, { wireframe: (SWATCH && !SAMPLE) || _isWireframe(), dpi: _fd.dpi, shadowScale: _fd.shadowScale, pad: 0, artworkImg, artCrop: { zoom: r.artZoom, panX: r.artPanX, panY: r.artPanY } });
         const cnv = out.canvas;
         let url;
         try { const flat = document.createElement('canvas'); const _rf = _rasterFit(cnv, pw(tpl.artwork.w), ph(tpl.artwork.h)); flat.width = _rf.w; flat.height = _rf.h; const fx = flat.getContext('2d'); fx.fillStyle = '#ffffff'; fx.fillRect(0, 0, flat.width, flat.height); fx.imageSmoothingQuality = 'high'; fx.drawImage(cnv, 0, 0, _rf.w, _rf.h); url = _docImgSrc(doc, flat, 'image/jpeg', 0.85); }
@@ -49390,7 +51245,8 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
         const aw = cnv.width * fit, ah = cnv.height * fit;
         const ax = tpl.artwork.align === 'right' ? (boxX + boxW - aw) : (tpl.artwork.align === 'center' ? (boxX + (boxW - aw) / 2) : boxX);
         _pdfFrameShadow(doc, dInches, ax, boxY, aw, ah); try { doc.addImage(url, 'JPEG', ax, boxY, aw, ah); } catch (e) {}
-        if (!SWATCH) _specArtRectAdd(r.id, ax, boxY, aw, ah);
+        if (!SWATCH) _specArtRectAdd(r.id, ax, boxY, aw, ah, doc);
+        if (SAMPLE) SAMPLE.mark('art', ax, boxY, aw, ah); _specSlotMark(doc, 'art', ax, boxY, aw, ah);
         if (tpl.code) {
             const cf = tpl.code.field || 'id';
             const codeText = (cf === 'imageCode' ? (r.imageCode || r.artworkFile || '') : (r.id || '')).toString();
@@ -49410,6 +51266,7 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
     if (tpl.spec && !_artOnly && !SHEET) {
         const sx = px(tpl.spec.x), sw = pw(tpl.spec.w);
         let sy = py(tpl.spec.y) + _specShift;
+        if (SAMPLE) SAMPLE.mark('spec', sx, sy - 8, sw, 40); _specSlotMark(doc, 'spec', sx, sy - 8, sw, 40);
         // Shifted for an option's subheading, a long spec list could now reach the
         // frame strip and thumbnails under it, so the rows tighten just enough to stop
         // short of them (never below 10pt). Measured from the NOMINAL top of that
@@ -49442,7 +51299,7 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
 
     // — Elevation (wall thumbnail) —
     let _elevDrawn = null, _thumbTop = null;
-    if (tpl.elevation && SWATCH) {
+    if (tpl.elevation && SWATCH && !SAMPLE) {
         // The card only has to show WHERE the wall drawing lands. Capturing a real
         // elevation per card was the expensive half of the old swatches, and the
         // demo piece isn't on a wall anyway. Sized to the full declared box (rather
@@ -49454,7 +51311,7 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
         _elevDrawn = { y: boxY, h: boxH };
     } else if (tpl.elevation) {
         let elev = null;
-        elev = SHEET ? (SHEET.elev || null) : _elevShowingPiece(r.id);
+        elev = SAMPLE ? SAMPLE.wall : SHEET ? (SHEET.elev || null) : _elevShowingPiece(r.id);
         // TICKED BUT NOT YET ON A WALL: reserve the box rather than collapsing it.
         // A page that reflows every time a piece gets placed is a page you cannot
         // lay out until the project is finished. Same grey box the template cards
@@ -49514,12 +51371,13 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
                 // The bare word, as on the group pages (18.43): the wall name is
                 // usually the piece's own code, already the page title.
                 _specThumbCaption(doc, 'Elevation', capX, _capY(boxY + eh));
+                if (SAMPLE) SAMPLE.mark('elev', boxX, boxY, ew, eh); _specSlotMark(doc, 'elev', boxX, boxY, ew, eh);
                 if (!SWATCH) _specPlanRectAdd(doc, boxX, boxY, ew, eh, r && r.level, elev);   // opens its wall (18.27)
             } else { _elevMiss(); }
         }
     }
     let _planBoxTop = null;
-    if (tpl.plan && SWATCH) {
+    if (tpl.plan && SWATCH && !SAMPLE) {
         // Square, and locked to the elevation placeholder's height when matchElev
         // says the two thumbnails are a pair — exactly what the real page does.
         const side = (tpl.plan.matchElev && _elevDrawn) ? _elevDrawn.h : Math.min(pw(tpl.plan.w), ph(tpl.plan.h));
@@ -49538,9 +51396,10 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
         }
         _planBoxTop = dy0;   // real top, used by frameDetail below to avoid colliding with it
         const bw = side; bh = side;
-        const pc = await _planCropCanvasForRow(r, { zoom: tpl.plan.zoom || 3, aspect: 1, vector: true });
+        const pc = SAMPLE ? SAMPLE.planCrop : await _planCropCanvasForRow(r, { zoom: tpl.plan.zoom || 3, aspect: 1, vector: true });
         if (pc) {
             const fit2 = Math.min(bw / pc.width, bh / pc.height); const dw = pc.width * fit2, dh = pc.height * fit2;
+            if (SAMPLE) SAMPLE.mark('plan', bx, dy0, dw, dh); _specSlotMark(doc, 'plan', bx, dy0, dw, dh);
             try { doc.addImage(_docImgSrc(doc, pc, 'image/jpeg', _expJpegQ()), 'JPEG', bx, dy0, dw, dh); } catch (e) {}
             _drawPlanCropMarks(doc, pc, bx, dy0, dw, dh);
             doc.setDrawColor(30, 30, 30); doc.setLineWidth(1); try { doc.rect(bx, dy0, dw, dh, 'S'); } catch (e) {}
@@ -49558,7 +51417,7 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
         // A card doesn't render the real corner sample or profile drawing either —
         // the demo piece has neither, and two grey boxes say "corner + profile land
         // here" as well as the real ones would at 150px wide.
-        const imgs = SWATCH ? {} : await _rowFrameImages(r);
+        const imgs = SAMPLE ? await SAMPLE.frameImgs(r) : SWATCH ? {} : await _rowFrameImages(r);
         // The strip sits over whichever thumbnail column survives. With the floorplan
         // unticked that is the elevation's, and _leftX carries what the packing chose.
         const _fdCol = (tpl.plan && tpl.plan.x != null) ? tpl.plan.x
@@ -49622,6 +51481,7 @@ async function _drawSpecPageTemplate(doc, logos, pageNum, meta, r, tplKey, ctx) 
         // Single caption "Frame" under the corner thumbnail only. labelBaseline
         // sits just below the images so it never overlaps them.
         _specThumbCaption(doc, 'Frame', leftX, labelBaseline);
+        if (SAMPLE) SAMPLE.mark('frame', leftX, imgBottom - imgAreaH, Math.max(1, ox - leftX + maxThumbW * 0.5), imgAreaH); _specSlotMark(doc, 'frame', leftX, imgBottom - imgAreaH, Math.max(1, ox - leftX + maxThumbW * 0.5), imgAreaH);
         _thumbTop = imgBottom - imgAreaH;
     }
     if (SHEET) {
@@ -51690,7 +53550,6 @@ function applyIdRename(oldId, newId, quiet) {
     initElevControls();
     drawElevAll();
     if (currentView === 'dashboard') renderDashTable();
-    populateDashPushSelector();
 }
 
 function initElevControls() {
@@ -51719,7 +53578,7 @@ function initElevControls() {
             <div class="elev-empty-state">
                 <svg class="svg-icon elev-empty-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
                 <h4>No frames on this wall yet</h4>
-                <p>Tick pieces in <strong>Import Frames</strong> above and press <strong>Add</strong>, or use <strong>Push to Wall</strong> in the Frame Dashboard.</p>
+                <p>Press <strong>Add frames</strong> in the tool bar and tick the pieces to hang here.</p>
                 <p class="elev-empty-tip">New codes start in the floorplan <strong>Items</strong> list, the dashboard's <strong>+ Add Item</strong>, or <strong>+ Add Wall</strong>.</p>
             </div>
         `;
@@ -51802,7 +53661,7 @@ function initElevControls() {
                                    title="Edit ITEM CODE: applies to all elevations using this frame">
                         </div>
                         <!-- WALL ALIGN: 2 sub-buttons inside this column. -->
-                        <div class="frame-col" style="gap:0; flex-direction:row;">
+                        <div class="frame-col frame-col-act" style="gap:0; flex-direction:row;">
                             <div style="width:26px; display:flex; justify-content:center;">
                                 <button class="icon-btn" title="Snap to Hang Height" onclick="snapFrameToHang(${idx}, event)">${svgSnapHang}</button>
                             </div>
@@ -51811,7 +53670,7 @@ function initElevControls() {
                             </div>
                         </div>
                         <!-- EDGE GAP collapsed: opens popover. -->
-                        <div class="frame-col">
+                        <div class="frame-col frame-col-act">
                             <button class="icon-btn edge-gap-trigger ${dtActiveCount>0?'has-active':''}" title="Edge Gap: distance to wall edges" onclick="openEdgeGapPopover(${idx}, this, event)">
                                 ${svgEdgeGap}
                                 ${dtActiveCount>0 ? `<span class="edge-gap-badge">${dtActiveCount}</span>` : ''}
@@ -51824,19 +53683,19 @@ function initElevControls() {
                             </button>
                         </div>
                         <!-- Move/Group. -->
-                        <div class="frame-col">
+                        <div class="frame-col frame-col-act">
                             <button class="icon-btn ${f.isGrouped ? 'grouped' : ''}" title="Move/Group" onclick="toggleElevGroup(${idx}, event)">${svgMove}</button>
                         </div>
                         <!-- Edit. -->
-                        <div class="frame-col">
+                        <div class="frame-col frame-col-act">
                             <button class="icon-btn" title="Edit Master" onclick="jumpToDashboard('${f.id}')">${svgEdit}</button>
                         </div>
                         <!-- Dupe. -->
-                        <div class="frame-col">
+                        <div class="frame-col frame-col-act">
                             <button class="icon-btn" title="Duplicate" onclick="duplicateElevFrame(${idx}, event)">${svgDup}</button>
                         </div>
                         <!-- Del. -->
-                        <div class="frame-col">
+                        <div class="frame-col frame-col-act">
                             <button class="icon-btn" title="Remove" onclick="removeElevFrame(${idx}, event)">${svgTrash}</button>
                         </div>
                     </div>
@@ -54024,7 +55883,7 @@ const HELP_REFERENCE_DATA = [
                 body: `<ol class="help-steps">
 <li><strong>List the item codes</strong> in <strong>1 Deck</strong>, on the floorplan <strong>Items</strong> list. New project takes you there.</li>
 <li><strong>Spec the pieces</strong> in <strong>2 Frame Dashboard</strong>. One row per piece: product, size, moulding, mats and artwork.</li>
-<li><strong>Place them on walls</strong> in <strong>3 Elevation</strong>. Pick a wall in the rail, add pieces with <strong>Add &amp; Arrange</strong> (or <strong>Push to Wall</strong> from the dashboard), then drag them into place and dimension them.</li>
+<li><strong>Place them on walls</strong> in <strong>3 Elevation</strong>. Pick a wall in the rail, add pieces with <strong>Add &amp; Arrange</strong> (or give a code its own wall with <strong>+ Add Wall</strong>), then drag them into place and dimension them.</li>
 <li><strong>Pin them and build the deck</strong> back in <strong>1 Deck</strong>. Upload the plan from the middle of the floorplan page and place each code from the <strong>Items</strong> tab (skip this if there is no plan), choose a presentation type on the <strong>Project</strong> tab, then check each page on the <strong>Pages</strong> tab.</li>
 <li><strong>Generate the PDF</strong> with <strong>Generate PDF</strong> at the top of Deck Studio. Run <strong>Preflight</strong> first: it lists missing artwork, pins and plan images.</li>
 </ol>The badges on the Elevation and Deck tabs count what is left: pieces that are not on a wall yet, and pieces that are not pinned on the plan.`
@@ -54078,7 +55937,7 @@ const HELP_REFERENCE_DATA = [
             { title: 'Sync mat colours (chain icon)', body: `While it is on, Mat 2 takes Mat 1's colour. Turn it off to set them separately.` },
             { title: 'Float mount', body: `Switch the panel to <strong>FLOAT</strong>: the art floats on a paper backing with a white margin instead of a mat, with Paper Size, Paper Margin and White Border set separately. It needs at least 0.625" of rabbet.` },
             { title: 'Lock mat values', body: `<strong>LOCKED</strong> keeps all four mat sides equal as you edit one. Unlock for an offset mat.` },
-            { title: 'Wallcovering and window film', body: `The size you type is the graphic. A 2" bleed is filled in for you (never over a number you typed). Window film can print as one file or <strong>split per panel</strong>, one file per pane of glass with bleed on every edge. See Context &amp; glass.` },
+            { title: 'Wallcovering and window film', body: `The size you type is the graphic. A 2" bleed is filled in for you (never over a number you typed). Window film can print as one file or <strong>Split per window panel</strong>, one file per pane of glass with bleed on every edge. See Context &amp; glass.` },
             { title: 'Bulk Edit', body: `Select several rows (Ctrl+click or Shift+click in the table), then <strong>Edit</strong> &gt; <strong>Bulk Edit…</strong>. Fields that differ across the rows are greyed out, and nothing changes until <strong>Apply to Selected</strong>.` },
             { title: 'Bulk Images', body: `In the Frame Dashboard, under <strong>Import</strong>. Choose revised image files named to match your pieces (by image code, item code or original file name) and each one replaces the matching piece's artwork.` },
             { title: 'Production and the budget', body: `The <strong>Production</strong> button in the item toolbar opens one window with six tabs: <strong>Samples</strong> (every frame and mat in the deck and what the client approved), <strong>Vendors</strong> (who makes each piece, and the production pack), <strong>Pricing</strong> (cost, sell and allowance per piece, the budget, the rate card, Excel and Salesforce), <strong>Issues</strong> (what changed since the deck last went out) and <strong>Shipping</strong> (commercial invoices across the Canada and USA border, lines from the pieces) and <strong>Brand standards</strong> (fixed-price Residence Inn, SpringHill Suites and Ford items added to the project in one click, and the client emails that go with them, filled from the project). Once anything is priced or a budget is set, the button shows the budget itself: what the pieces sell for, what is left, and the selected piece against its allowance. It turns amber when either is passed and moves as you change a size. A number on it means something needs a look, and a click opens that tab. Ctrl+K finds each tab by name. On Pricing, <strong>RFQ</strong> and <strong>RFI</strong> write the 2026 quote template (the RFI has no prices and leaves purchases off), and <strong>Salesforce CSV</strong> writes the Quote Import Template. Sell is cost times 1.8731 plus the artist royalty (0% on an F image code, 10% on the twelve artists the quote template lists, 5% otherwise), unless a Markup or a sell price is typed. The <strong>Rate card</strong> estimates a piece before a vendor quotes: base plus per square foot by product, plus add-ons (premium frame, non-glare glass, moisture sealant, oversize, a buffer) that apply by themselves from the frame code, the Glass field, the location and the size. For a first budget from a bare floor plan, use <strong>Sketch</strong> on the plan's add bar: pick a type and a <strong>Size</strong>, and every click drops a priced piece.` },
@@ -54090,20 +55949,21 @@ const HELP_REFERENCE_DATA = [
         title: 'Elevations',
         intro: `Each wall is its own drawing. The rail on the left lists the walls. The sidebar has four tabs: <strong>Art</strong> for the pieces, <strong>Guides</strong> for what the drawings show, <strong>Context</strong> for what is in the room, and <strong>Glass</strong> for window panels.`,
         entries: [
+            { title: 'The wall readout', body: `Select a frame on the wall and what it is reads in the bottom-left corner of the drawing: its code and letter, its size, its centre height above the floor and distance from the left, its frame, mat, location, title and artist. <strong>Change frame</strong> opens the frame library for it; <strong>Details</strong> opens it in Items, with a button there to come back. Select several and it shows how many, their letters and their overall size; select nothing and it shows the wall. It is never printed. In Deck Studio there is no piece panel: the spec page already prints the size and frame, Edit in Items under the code opens the rest, and pointing at the picture on the page shows <strong>Change frame</strong> and <strong>Replace image</strong> (<strong>Add image</strong> when there is none) right on it. Drop an image file on a piece to put it in that frame.` },
             { title: 'Walls and the rail', body: `Click a wall in the rail to open it and drag walls to reorder them. <strong>+ Add Wall</strong> asks which item code the wall is for: one that is not on a wall yet, or a new code of a type and frame set. Every wall belongs to a code, so none is left out of the deck. The &times; on a wall deletes it, and that can be undone.` },
             { title: 'Linked images', body: `A picture dragged in from your files is <strong>linked</strong> to that file (Chrome and Edge). Export over the same file from Illustrator or Photoshop and, when you come back to Farmhand, it says the file changed and offers <strong>Update</strong>: the new picture goes in at the same size, crop and position. <strong>Links</strong> (in the Frame Dashboard's Edit menu) lists every picture as Up to date, Modified, Missing, Needs access or Not watched, with Update and Relink. After reopening a project the browser asks once more for access: Allow access in Links.` },
             { title: 'Measuring to the graphic', body: `With the measure tool or a free line out, a point near an edge in a wallcovering's picture (the bottom of a printed year, the side of a shape) snaps onto it and shows a <strong>magenta</strong> dot; a point near the edge of a frame or panel lands on that edge anywhere along it. So: click under the printed 1938, then on the top of the panel, for the gap between them. The reach is a few screen pixels: zoom in for finer picking. Hold <strong>Alt</strong> to place a point exactly where you click. A point on the graphic moves with it. <strong>Guide box</strong> (Lines menu) draws an empty to space things against; frames snap to its edges, level lines and centre lines. Any free line can be <strong>Guide only</strong>: on the wall, never printed.` },
             { title: 'Wall layers', body: `A wall is built up in three layers, bottom to top: <strong>Wallcovering</strong> (the printed graphic), <strong>Framed art</strong>, and <strong>On top</strong> (didactic panels, labels, signage). The wall, the PDF and the spec-page thumbnails all draw in that order. Each piece takes its product's layer; a <strong>Didactic Panel</strong> goes on top. Once a wall has more than one layer, the Art list is grouped by layer and clicking a piece's letter moves it to another layer.` },
             { title: 'Wall mode: ART, EGD, WF', body: `<strong>ART WALL</strong> is the default: framed art hangs on it. <strong>EGD WALL</strong> makes the wall a graphic surface: a wallcovering fills it and stays inside it, above the baseboard. <strong>WF WALL</strong> builds a standard window elevation for window film and opens the Glass tab. A wall with glass on it normally stays an ART wall.` },
             { title: 'The tool bar', body: `The bar to the left of the wall holds the elevation tools. <strong>Select</strong> (<span class="help-kbd">V</span>) puts a tool down, <strong>Measure</strong> (<span class="help-kbd">M</span>) draws your own dimension line, <strong>Tape</strong> (<span class="help-kbd">T</span>) checks a distance without drawing anything, and <strong>Context block</strong> (<span class="help-kbd">C</span>) draws a door, window or piece of furniture. Below them: Add frames, Sort A&ndash;Z, Align, Group dimension, Fit to wall, Item codes, and the keyboard shortcuts.` },
-            { title: 'Adding pieces', body: `<strong>Add frames</strong> (the framed plus in the tool bar, or the button over the frame list) adds the pieces you tick in one go. From the dashboard, pick a piece in <strong>Push to Wall</strong> and press <strong>Send</strong>.` },
+            { title: 'Adding pieces', body: `<strong>Add frames</strong> (the framed plus in the tool bar, or the button over the frame list) adds the pieces you tick in one go. <strong>+ Add Wall</strong> gives a code its own wall; a wallcovering or window film gets an EGD wall sized to the graphic, and a wallcovering fills it.` },
             { title: 'Moving and selecting', body: `Drag a frame to move it; it snaps to the grid and to the other frames. <span class="help-kbd">Ctrl+click</span> adds a frame to the selection, or drag a box around several. Hold <span class="help-kbd">Shift</span> while dragging for fine movement. <span class="help-kbd">Esc</span> deselects.` },
             { title: 'Grouping and aligning', body: `Select frames and press <span class="help-kbd">Ctrl+G</span> to group them so they move as one. The <strong>Align</strong> icon opens equal-gap, align-edge and distribute tools for the selection.` },
             { title: 'Sort A&ndash;Z', body: `Re-letters the frames by their position from left to right, so A is the leftmost piece. The letters print on the drawings and the spec pages, so sort before the deck goes out.` },
             { title: 'Wall size and Settings', body: `The W and H fields set the wall. The gear beside them opens <strong>Settings</strong>: units, hang height, baseboard, label and dimension style, grid, drag snap and nudge steps.` },
-            { title: 'Layout guides', body: `The guide toggles switch on-drawing overlays: frame letters, outside dimensions, spacing dimensions, the lines you drew, the scale figure, and the centre and hang lines. Grid and Centers are under <strong>Drafting aids</strong>. <strong>Auto space every gap</strong> adds a spacing dimension to every gap (or clears them), and <strong>My guides off</strong> hides them all and brings back the ones you had on. They are shared by every wall, and Deck Studio's breaker and install pages show the same ones.` },
-            { title: 'Dimensions', body: `Every dimension line works the same way: click it, drag its arrows to move the line, drag the number to slide it along, and use the &times; to hide it. Press <span class="help-kbd">M</span> to draw your own; its ends snap to frame corners, frame edges and the wall. <strong>Double-click a spacing or edge-gap number to type it</strong>: the frame on the far side (right or upper, or the frame itself for an edge gap) moves to match. Inches, 1'6", 3 1/2 or 10cm all work; Enter sets it, Esc leaves it.` },
-            { title: 'Baseboard, hang height, units on labels', body: `The baseboard (4" by default) and hang height (57") are in Elevation settings (the gear in Layout Guides, or Settings, Elevations). Every number on an elevation carries its unit mark. How many decimal places each unit prints is <strong>Rounding</strong> in Settings, Units.` },
+            { title: 'Layout guides', body: `The guide toggles switch on-drawing overlays: frame letters, outside dimensions, spacing dimensions, the lines you drew, the scale figure, and the centre and hang lines. Grid and Centers are under <strong>Drafting aids</strong>. <strong>Auto space</strong> (the dashed tile) adds a spacing dimension to every gap (or clears them), and the <strong>Show</strong> switch on the Layout Guides header (<span class="help-kbd">G</span>) hides them all and brings back the ones you had on. They are shared by every wall, and Deck Studio's breaker and install pages show the same ones.` },
+            { title: 'Dimensions', body: `Every dimension line works the same way: click it, drag its arrows to move the line, drag the number to slide it along, and use the &times; to hide it. Press <span class="help-kbd">M</span> to draw your own; its ends snap to frame corners, frame edges and the wall. <strong>Double-click a spacing or edge-gap number to type it</strong>: the frame on the far side (right or upper, or the frame itself for an edge gap) moves to match. Inches, 1'6", 3 1/2 or 10cm all work; Enter sets it, Esc leaves it. <strong>A number too big for its gap</strong> goes one of two ways: <strong>Leader</strong> keeps the line in the gap with the number on a thin leader, <strong>Dashed</strong> moves the line out past the pieces with dashed lines back to them. <strong>Tight gaps</strong> in Layout Guides, Dimensions, converts the whole wall; select a number for its own Leader or Dashed switch, so one wall can mix them.` },
+            { title: 'Baseboard, hang height, units on labels', body: `The baseboard (4" by default) and hang height (57") are in Settings, Elevations (the gear in Layout Guides opens it there). Every number on an elevation carries its unit mark. How many decimal places each unit prints is <strong>Rounding</strong> in Settings, Units.` },
             { title: 'Exporting walls', body: `The download icon beside the wall size exports this wall as a PNG. <strong>ALL PNG</strong> and <strong>ALL SVG</strong> put every wall in one ZIP, named like the walls. The SVG opens as real line work in Illustrator.` },
             { title: 'Zoom and fit', body: `The slider zooms. <strong>Fit</strong> fits the wall to the window.` }
         ]
@@ -54113,7 +55973,7 @@ const HELP_REFERENCE_DATA = [
         title: 'Context & glass',
         intro: `The Context and Glass tabs describe the room, not the art: the client's own elevation to trace from, the furniture and fixtures that decide where art can go, and window panels for film.`,
         entries: [
-            { title: 'Trace a client elevation', body: `In the Wall tab, <strong>+ Add client elevation</strong> puts the client's or architect's drawing (a PNG or JPG) behind the wall as a faded tracing guide. Use <strong>Fade</strong> to set how strongly it shows and <strong>Place</strong> to move and scale it on the wall. It prints only if you switch on <strong>Show in deck</strong>: then it prints behind the art on this wall's pages and exports, at full strength and cropped to the wall.` },
+            { title: 'Trace a client elevation', body: `In the Wall tab, <strong>+ Add client sheet</strong> takes the client's or architect's full elevation sheet as it came (a PNG or JPG of the PDF page). You crop this wall's elevation on it, set the scale off a dimension you know, and fit a box to the art wall; the drawing then sits behind the wall to scale. <strong>Edit crop, scale &amp; wall</strong> reopens that window, and <strong>Add a cropped image instead</strong> takes a picture already cropped to one elevation. <strong>Fade</strong> sets how strongly it shows while you work. It prints only if you switch on <strong>Show in deck</strong>: then it prints behind the art on this wall's pages and exports, at full strength, as <strong>Print the whole crop</strong> or <strong>Print the art wall only</strong>.` },
             { title: 'Calibrate the drawing', body: `<strong>Calibrate</strong> scales the traced drawing to the wall: click the two ends of anything whose real size you know, type the size, and <strong>Apply</strong>. It scales both directions by the same amount, so nothing is stretched. <strong>Un-stretch</strong> undoes a stretch; <strong>Fill wall</strong> is the one deliberate stretch.` },
             { title: 'Room objects', body: `Pick an item from the Context library (doors, beds, TVs, millwork, lighting and more) and click the wall to place it at its standard size, or drag to size it. Objects print, and they hide what is behind them, which is how you see how much of a wallcovering a headboard covers. Proportions are locked by default, and items with a side view can be turned.` },
             { title: 'Window panels', body: `In the Glass tab, add a run of glass and divide it into panels; panel widths can differ. A second run continues the first. Drag a run by its grip, never by the glass, so film graphics on it stay clickable. Seams show over the art on purpose: that is where a graphic gets cut.` },
@@ -54152,11 +56012,12 @@ const HELP_REFERENCE_DATA = [
         title: 'Deck Studio',
         intro: `The Deck tab lays out the client presentation. Every page on screen is a picture of the printed page, so what you see is what the PDF prints.`,
         entries: [
-            { title: 'Presentation type', body: `On the <strong>Project</strong> tab, pick <strong>Concept</strong>, <strong>Wireframe</strong>, <strong>Art Development</strong>, <strong>Final Spec</strong>, <strong>Install Guide</strong> or <strong>Catalogue</strong>. Each one sets which pages appear. <strong>Include pages</strong> switches individual pages on and off.` },
+            { title: 'Presentation type', body: `On the <strong>Project</strong> tab, pick <strong>Concept</strong>, <strong>Wireframe</strong>, <strong>Art Development</strong>, <strong>Final Spec</strong>, <strong>Install Guide</strong> or <strong>Catalogue</strong>. Each one sets which pages appear. <strong>Spec pages</strong> under it sets how every spec page is laid out: <strong>Per piece</strong>, <strong>Group A/B/C</strong> or <strong>Install guide</strong> (a page's panel shows which, with <strong>Change</strong> to come here). <strong>Include pages</strong> switches individual pages on and off. The views along the top are <strong>Deck</strong>, <strong>Items</strong> (the Frame Dashboard) and <strong>Walls</strong> (the Elevation view).` },
             { title: 'Pages', body: `The <strong>Pages</strong> tab shows every page in order; click one to edit it. Pages you insert can be dragged anywhere, or placed with the gap between two pages. Spec, floorplan and breaker pages follow the project's own order, and a note on each says where that order is set.` },
             { title: 'Editing several pictures at once', body: `On a page, <span class="help-kbd">Shift+click</span> each picture (or drag a box around them), then open the settings. The popup says how many boxes are selected, and corners, caption on or off, caption source, alignment, font and <strong>Size</strong>, fit, shadow, fill and stroke changed there apply to all of them; each keeps its own picture and caption text. One Ctrl+Z undoes a change on all of them.` },
             { title: 'Spec pages', body: `Under <strong>SHOW ON PAGE</strong>, tick what the page carries: <strong>Frame corner</strong>, <strong>Moulding profile</strong>, <strong>Floorplan</strong> and <strong>Elevation</strong>. A ticked part you do not have yet keeps its space, so the page does not move while you fill it in. An unticked part is removed. It applies deck-wide by default, or to one page. Pieces print one per page, or grouped A/B/C with shared specs.` },
-            { title: 'Breaker and install pages', body: `These carry a wall's dimensioned drawing with a letter legend, installation notes and, optionally, the plan. Notes are standard items you tick plus your own. <strong>Edit &hellip; in Elevations</strong> jumps to the wall, and a bar there brings you back to the same page. To change one page only, pick <strong>This page only</strong> under Apply changes to; it stays picked for that page, and <strong>Reset to all pages</strong> undoes the page's own settings. <strong>Full width</strong> runs a long wall across the whole page under the title, with the notes beside the title.` },
+            { title: 'The Process & Timeline page', body: `Its panel lists the stages, one card each: the pill colour and name, the approvals above the line (the first is a circle, any others dashed boxes) and where their stem meets the line. Turn on <strong>Dates under stages</strong> to put a date under each stage: pick one from the list (TBD, a quarter, a month) or type your own, and add what happens then if you like. Turning it on writes TBD into every stage, so the page shows where the dates go, and Preflight reminds you while one still reads TBD. Turning it off hides them and keeps what you typed. <strong>All black</strong> and <strong>Palette</strong> recolour every stage; <strong>Style and type</strong> holds the faces and sizes, and the choice between <strong>Stages + approvals</strong> and <strong>Classic dots</strong>.` },
+            { title: 'Breaker and install pages', body: `These carry a wall's dimensioned drawing with a letter legend, installation notes and, optionally, the plan. Notes are standard items you tick plus your own. On a breaker page, <strong>See all layouts</strong> beside Layout shows a sketch of every arrangement the page can have (the drawing alone, with a legend, with the plan, notes on the left or right, a full install sheet, full width) and which controls make each one. To change the wall, double-click an empty part of the drawing on the page (or press <strong>Edit &hellip;</strong> in the panel): the wall opens full size with the view tabs set aside, and <strong>Done</strong> brings you back to the same page, redrawn. The small elevation on a spec page opens the same way with one click. To change one page only, pick <strong>This page only</strong> under Apply changes to; it stays picked for that page, and <strong>Reset to all pages</strong> undoes the page's own settings. <strong>Full width</strong> runs a long wall across the whole page under the title, with the notes beside the title.` },
             { title: 'Headings', body: `Click a page's heading or subheading to change its type. The change applies to the whole deck unless you choose this page only.` },
             { title: 'Text, arrows, shapes and images', body: `The tool dock beside the page adds text, notes and stamps, lines and arrows, image placeholders and images. A button with a small corner triangle opens a menu of choices. The last button moves the dock to the left, the right or the top. Hold <span class="help-kbd">Shift</span> while drawing or dragging a line to keep it level, upright or at 45 degrees; <span class="help-kbd">Alt</span> stops a nearly level line from settling level. Select one for its settings (the pen on an image, the + on text). <strong>Layers</strong> hides, locks and reorders everything on the page. Drag an image straight onto a placeholder to fill it.` },
             { title: 'Page appearance', body: `A page's theme, background (colour, gradient or image) and footer are under its appearance settings. Large background images are stored at a sensible size automatically.` },
@@ -54186,7 +56047,9 @@ const HELP_REFERENCE_DATA = [
             { title: 'Baseboard', body: `Drawn at its height across the wall and exported with it. Default 4"; 0 turns it off on every wall. For one wall with none, untick <strong>Baseboard</strong> under This wall on the Guides tab: a wallcovering on that wall then sits on the floor.` },
             { title: 'Label and dimension style', body: `The font, size, colour, line weight, dash and line-end style of every dimension and label. It travels in the project file, so a colleague opening it sees the same drawing.` },
             { title: 'Grid and snap', body: `Grid size is what is drawn; drag snap is what frames move by. They are independent.` },
-            { title: 'Nudge steps', body: `Arrow keys nudge by the small step and <span class="help-kbd">Shift</span>+arrows by the big step. Defaults are 1" and 10".` }
+            { title: 'Nudge steps', body: `Arrow keys nudge by the small step and <span class="help-kbd">Shift</span>+arrows by the big step. Defaults are 1" and 10".` },
+            { title: 'Everyday fields and all fields', body: `The Frame Dashboard opens on the fields used every day. <strong>Show all fields</strong> above Item Metadata (or Settings, <strong>Display</strong>) adds quantity, sector, frame depth, rabbet, opening, bleed, print file, hardware and notes; <strong>Show fewer</strong> puts them away. Remembered on this computer.` },
+            { title: 'Bigger buttons and text', body: `The gear in the header, <strong>Display</strong> tab: <strong>Normal</strong>, <strong>Large</strong> or <strong>Larger</strong> makes the panels, buttons and text bigger on this computer. The walls, deck pages and PDFs do not change.` }
         ]
     },
     {
@@ -54392,7 +56255,7 @@ The <strong>image size with bleed</strong> is worked out at RFI and never shown 
             },
             {
                 title: `What's new`,
-                body: `<strong>20.87</strong> <b>Type a gap, and a tape measure.</b> Double-click a spacing or edge-gap number on the wall and type the size you want: the frame on the far side moves to make it so, the way SketchUp and Revit let you type a distance instead of dragging until the number reads right. Grouped or selected frames move together. Inches, feet and inches (1'6"), fractions (3 1/2) and a typed unit (10cm) all work. New <b>Tape</b> tool (<b>T</b>, in the tool bar under Measure): click two points to read the distance across, up or down, and direct, without drawing a line; it snaps like Measure and never prints.<br><br><strong>20.86</strong> <b>Layout Guides, trimmed.</b> Lines and Free lines are one <b>Lines</b> button that shows or hides every line you drew (measurement lines and free lines, CL and level lines). <b>Auto space</b> is a labelled button under the Dimensions tiles, since it adds or clears spacing rather than showing it, and it says which it will do. <b>EQ</b> on spacing moved to Elevation settings (the gear), as a tick box under Dimensions. Grid and Centers are in a <b>Drafting aids</b> group that starts folded. One <b>My guides</b> switch hides every guide and brings back exactly the ones you had on; All on / off is gone, since it also lit the grid, centres and outlines. Nothing in a saved project changes.<br><br><strong>20.85</strong> <b>Sourced Object is its own product.</b> It used to draw and spec as Framed Art. Now it has a width, a height and a <b>Depth</b>, <b>Hardware (custom)</b>, and no frame, mat, glass, mount, backing or bleed; its spec reads Application, Hardware and Overall Dimensions (W x H x D). On a wall, and in every export, it is a dashed outline until a photo of the object is dropped on it. A <b>Sourcing</b> panel follows the studio's FSO tracker: Source (approved shops suggested), Purchasing link with an Open button, Lead time, Cost each (the same quote Production prices with), In stock (under 10, or fewer than the walls need, is flagged) and Alternatives. Preflight lists an object with no link or no cost, and the Production pack's Purchases sheet now uses the tracker's columns with the design half filled in. Also: nine em dashes written as HTML entities are gone from option text and tooltips.<br><br><strong>20.84</strong> <b>Sixteenths stay sixteenths, and Continue keeps your units.</b> Sizes were rounded to three decimals as they were stored, so a 13/16" rabbet became 0.813 the moment a frame was picked, and a 24-1/16" piece became 24.063 the next time anything on it was edited. They are kept exactly now, and a project with values the old rounding changed is put back when it opens. <b>Continue</b>, a restored version and undo now bring back the units the numbers were in: a centimetre project used to come back reading its sizes as inches. The Project Code example no longer runs out of its box.<br><br><strong>20.83</strong> <b>Leftover code cleared out.</b> 82 functions nothing in the app could reach any more are gone (about 800 lines): the old + LAYOUT and + SET buttons' chooser (options are made in Deck Studio), the toolbar fit and align menus, the dimension drag handles from before the current ones, and thin wrappers left by earlier redesigns. Nothing you can click changes. A new check fails the build if a function is left with no caller.<br><br><strong>20.82</strong> <b>Works with no signal, everywhere.</b> Elevation PNG export, the Oswald display type and the scale figure no longer download from the internet: they ship with the app and are kept on the device, so PNG export works on a site with no signal the first time. Prompts, tooltips and Preflight messages lose their long dashes. Tidy-up: a duplicate JSZip copy is gone, npm test runs the suite, and the README says what the app is.<br><br><strong>20.81</strong> <b>Project folders on your computer, filed like Dropbox.</b> <b>Set up my work folder</b> (once) finds or makes 00 ACTIVE PROJECTS in Documents or wherever you pick. <b>New project folder</b> takes the client and project folder names from Dropbox and optional levels (01-04, with ARTWORK and EGD folders if you want them) and builds the studio template, showing every folder as new or already there before Create. Existing folders are reused, even with slightly different names, and nothing is replaced. Pick an existing client or project folder to start from there. Farmhand <b>never writes into Dropbox</b> and refuses a folder that looks like it. New project also asks for the <b>Job code</b> (like BEYE-HILT-WAIL-2024, filled into the Project code so PDF names come out right). Choose a level to save into and the project is saved in its 06. FARMHAND, and deck PDFs go to its 01. PDF. Chrome and Edge on Mac and Windows; Safari downloads the folders as a zip.<br><br>
+                body: `<strong>21.25</strong> <b>Copy wall says what it does.</b> The copy button next to the wall name now has a label that names its job: Copy wall on a normal wall, + Option on a catalogue mockup, Copy option on an art option. Clicking it asks what the copy is for, listing only what fits that wall: a layout variation (same pieces rearranged, quantities unchanged), the same art at another location (a second identical wall, each piece\u2019s quantity goes up by one), or catalogue options. On a catalogue wall it offers another art option, an empty image set, or the full list of layouts and frame sets. Each choice says what happens to item codes and quantities.<br><br><strong>21.24</strong> <b>One Settings window, one size.</b> Settings stays the same size as you go through Units, Frame effects, Elevations and Display, instead of jumping with each tab. The Elevations tab now holds the elevation settings themselves (dimensions, image codes, wireframe letters, hang height and baseboard, the scale figure, grid, snap and nudge) instead of a button that opened a second window. The gear in Layout Guides opens Settings on that tab.<br><br><strong>21.23</strong> <b>Display size leaves the frame preview and the Workbench alone.</b> At Large or Larger (Settings, Display), the frame preview on Items was drawn too big for its box, so it looked zoomed in and cut off; it now shows the whole frame at its usual size. The Workbench on Deck Studio\u2019s Project tab also stays at its usual size, so the sample page and its numbered list are no longer cramped. The panels, buttons and text around them still get bigger.<br><br><strong>21.22</strong> <b>The install guide and catalogue panels fit on one screen.</b> On an install page, a catalogue placement page and a catalogue spec page, every control is now in view without scrolling. Sliders, Detail pages and Close-up pages sit on one line with their labels, and Show on this page folds to one line saying how many things are off, like Installation notes. A placement page no longer repeats Long wall and Share a page with, which only change the spec page; they are still on the spec page. Explanations that took two lines (the placeholder note under Text boxes, the Elevation breaker heading) are on their ? instead. Nothing was removed.<br><br><strong>21.21</strong> <b>Timeline date menus that behave.</b> The date under a stage is now a button: click it for TBD, the next quarters and the next months, or Type a date for anything else. What happens has a small arrow beside it with the quick picks (the stage\u2019s approvals, then the usual milestones), and you can still type your own. Both used the browser\u2019s suggestion list, which only showed entries matching what was already in the field, so a date reading TBD offered nothing else.<br><br><strong>21.20</strong> <b>Names under the icons, and quick picks for what happens.</b> The Deck Studio tabs (Project, Pages, Templates, Plans) and the Settings tabs (Units, Frame effects, Elevations, Display) now say what they are under their icons. On the Process &amp; Timeline page, What happens has a list to pick from: the stage\u2019s own approvals first, then Kick-off meeting, Site visit, Client review, Installation and the other usual milestones. A new date still starts as TBD.<br><br><strong>21.19</strong> <b>A shorter Process &amp; Timeline panel, and dates you can see how to add.</b> The panel fits on one screen: each stage is one compact card, and the type settings fold into Style and type. Dates under stages is now a switch: turn it on and every stage gets a date field with a list of choices (TBD, the next quarters and months) and an optional line for what happens, and the page shows TBD where a date still needs filling in. Preflight flags any date still reading TBD. Off hides the dates without losing them.<br><br><strong>21.18</strong> <b>Help names the buttons as they are.</b> Trace a client elevation now describes + Add client sheet and Edit crop, scale &amp; wall (it still said + Add client elevation and Place), and window film says Split per window panel. A check now fails on any button Help names that the app does not have. For scripted decks, FRAME_API.addItem takes product as well as category, and a wrong option comes back as an error instead of quietly making Framed Art.<br><br><strong>21.17</strong> <b>The tour opens the frame library too.</b> After Choosing the frame, the tour shows the library itself (search, filters, groupings, vendors) and closes it when you move on. Nothing is picked while the tour is open.<br><br><strong>21.16</strong> <b>The tour opens the frame set picker.</b> After the Frame sets stop, the tour shows the picker itself (sets, salon hangs and the client hangs) and closes it again when you move on. It is only shown, so nothing is picked.<br><br><strong>21.15</strong> <b>Push to Wall is gone from Items.</b> To hang a code, use + Add Wall (it asks which code) or Add frames on a wall. A wallcovering or window film hung with + Add Wall gets its own EGD wall sized to the graphic, and a wallcovering fills it, the way Push to Wall\u2019s New elevation for this graphic did.<br><br><strong>21.14</strong> <b>The tour shows more of the buttons.</b> New stops for opening the frame library, frame sets, the type square, the Move or change menu and the wall line pen on the floorplan Items list.<br><br><strong>21.13</strong> <b>No more missing-font errors on load.</b> FARMHAND stopped asking for two font files it does not have (Druk Medium, which Farmboy is not licensed for, and a Messina bold italic file). Headings and text look exactly the same: they already used Druk Bold and Messina Bold.<br><br><strong>21.12</strong> <b>Footer and branding moved under the Workbench.</b> The studio logo, client logo and copyright line now sit side by side under the sample page, so the settings on the left fit without scrolling. The sample page also has its right-hand edge back.<br><br><strong>21.11</strong> <b>Page previews stand out in the light theme.</b> The Workbench page, the template preview and the page rail thumbnails have a darker edge and a soft shadow, so a white page no longer disappears into the white panel behind it. The dark theme is unchanged.<br><br><strong>21.10</strong> <b>A cleaner look, in line with the Farmboy site and the Ford catalogue.</b> The dark theme is ink and paper now: one emphasis instead of blue buttons and violet tabs, so a selected tab, switch or option reads as paper-white with dark text. Inputs and buttons are outlines rather than filled grey boxes, corners are square, and section headings are small spaced capitals on a thin rule (Druk stays for the view tabs and big names). The drawing, the deck pages and every PDF are unchanged. The light theme gets the same corners and headings.<br><br><strong>21.09</strong> <b>Selecting a frame no longer fills the side panel.</b> What you select reads quietly in the bottom-left corner of the drawing instead, like the statistics in Blender: one frame shows its code, letter, size, centre height above the floor, distance from the left, frame, mat, location, title and artist, with <b>Change frame</b> and <b>Details</b> (Items, with a button back); several show how many, their letters and their overall size; nothing selected shows the wall's size and how many frames are on it. It never prints. Sizes, location, title and artist are edited in Items, under Details.<br><br><strong>21.08</strong> <b>Guides tab, tidied.</b> The <b>Show</b> on the Layout Guides switch is bigger and easier to read. <b>Tight gaps: Leader | Dashed</b> is two small buttons instead of a bar across the panel. <b>Typical gap</b> moved to <b>This wall</b>, where it belongs (it is that wall's setting), with Leave matching gaps unlabelled under it and a line saying what it is doing: what the page note will say, and that gaps of that size have no number. The empty box no longer shows a grey 3 that looked like a value.<br><br><strong>21.07</strong> <b>Build accurate page works again on every page.</b> On a page other than a spec page (Process / Timeline, a breaker, the cover) it finished the picture and then showed Farmhand hit an error, from a slip in 21.06. Fixed.<br><br><strong>21.06</strong> <b>A spec page's panel fits on one screen.</b> The controls sit in three groups that say what they reach: <b>On this page</b> (Show on page, Long wall drawing, Add text box), <b>Pages</b> (the elevation breaker, Share a page with) and <b>Whole deck</b> (the deck's layout and units). Point at a setting under On this page and the part of the page it changes is outlined, so you can see what it does before you click. The piece card is gone from Deck Studio: the page already prints the size and frame, and Edit in Items, on the line under the code, opens everything else. <b>The elevation breaker is an on/off switch</b>, like Show on the Elevation guides; turned on, it says This piece only or Every set, with Elevation only and the wallcovering / window film option under it. <b>Revert to live preview is gone</b>: the page you see is already the live render, so it did nothing.<br><br><strong>21.05</strong> <b>Change it on the page.</b> On a spec page, point at the picture and <b>Change frame</b> and <b>Replace image</b> (<b>Add image</b> when it has none) come up right on it; drop an image file on a piece to put it in that frame. The piece panel on the right is shorter for it: no width and height (the page prints them) and no frame row. <b>One elevation breaker control.</b> A spec page had two tick boxes for breakers, one for this piece and one for the whole deck, with nearly the same words. They are one row now: <b>Elevation breaker page: Off, This piece, Every set</b>, with Elevation only and the wallcovering / window film option under it. <b>No flash while a page updates.</b> A change used to blank the page for a moment two or three times while it redrew; the picture on screen now stays up until the new one is ready.<br><br><strong>21.04</strong> <b>The workbench fits on one screen.</b> The page and its numbered list now sit side by side, so every number on the page and what it means are in view together, and the workbench stays put while you scroll the settings on the left. Point at a number anywhere (on the page, in the list, or on a setting on the left) and the same number lights on the page. Style and How it connects are buttons at the top of the workbench instead of sections stacked above the page. On a narrow window the list sits under the page.<br><br><strong>21.03</strong> <b>The workbench looks like the real thing.</b> Every page on the Project tab's workbench is now drawn on one sample project instead of grey blocks: a five-piece salon wall (ART.001 A to E) framed in real library mouldings (Michelangelo black, walnut and gold leaf), with sample paintings, hung in the lobby of a sample floor plan. Spec and group pages show the real frame corner and profile photos, the wall thumbnail and the plan crop with its red box. The breaker and install guide show the wall with its dimensions, letters, notes, legend and plan; the floorplan page shows pins, wall lines and the key; the frames page lists six library frames even when your project has none, and steps through 1, 2, 3 and 4 columns so you can see what the Columns setting does (it never changes your deck). <b>How the pages connect</b> explains where each page gets its content: <b>Items</b> (sizes, frames, mats, images) feeds the spec, group and frames pages, <b>Walls</b> feeds the breakers, install guide and every Elevation thumbnail, and <b>Floorplan pins</b> feed the floorplan page and every Floorplan thumbnail, one pin per placement (a set's pieces, and its options, share one). Point at one to light its numbers on the page; click to go there. The tags now sit on the part they describe, and a tab is dimmed when your deck has none of that page.<br><br><strong>21.02</strong> <b>The Project tab is a workbench.</b> The right side no longer repeats your pages one at a time. <b>Style at a glance</b> shows titles, subheadings, body, captions and spec text in their real face, size and colour, and changes as you change Type defaults. <b>Automated pages</b> has a tab for each page Farmhand builds for you: Spec page, Group A/B/C, Elevation breaker, Install guide, Floorplan and Frames. Each is drawn large with numbered tags on it, and the same numbers sit on the settings on the left (1 Type defaults, 2 Footer and branding, 3 Units, 4 Spec pages, 5 Frame effects; 6 is the page's own panel and 7 the wall's Guides). Point at a tag to light its line under <b>What shapes this page</b>; click it, or Show, to jump to that setting. Spec and group pages are drawn on a sample piece so every part shows, even on an empty project. A page your deck does not have yet is dimmed and says how to get one; an install or breaker page shows its picture from the Pages tab, or a sketch until it has one. Hand-made pages (cover, narrative, thank you) are on the Pages tab.<br><br><strong>21.01</strong> <b>A tidier screen.</b> <b>The views are Deck, Items and Walls</b> (Items is the Frame Dashboard, Walls the Elevation view; the tips say so). <b>Per piece, Group A/B/C and Install guide moved to the Project tab</b>, under Presentation type, as Spec pages; a page's panel says which in one line with <b>Change</b>. On breaker and install pages there is <b>one</b> Apply changes to (the notes had a second), reading All breaker pages on a breaker, and <b>Installation notes fold to one line</b> saying how many are on. Tick boxes in Deck Studio's panel read as normal sentences instead of clipped capitals, and Show on this page is one column. <b>A frame row on the Walls tab</b> shows its letter, code and switch; the six action icons come up when you point at the row or select the frame (always shown on a touch screen). <b>The next step sits in the header</b> instead of over the page. <b>Typical gap</b> in Layout Guides, Dimensions: set the gap most pieces share and tick <b>Leave matching gaps unlabelled</b>; those gaps lose their numbers, any other gap keeps its own, and the page prints Typical spacing between frames is 3 inches unless dimensioned otherwise. The right panel's tabs now say <b>Page</b>, <b>Templates</b> and <b>Layers</b>.<br><br><strong>21.00</strong> <b>Layouts as an overview, and no flash while a page updates.</b> The breaker page's Layout is a dropdown again; the eight picture buttons from 20.97 are now a read-only sheet behind <b>See all layouts</b> beside it: a sketch of every arrangement (the drawing alone, with a legend, with the plan, notes left or right, a full install sheet, full width), the controls that make each one, and the one this page uses marked. The layout setting that turned notes off is gone with the buttons (a page can still leave deck notes off under This page). A page that is redrawing after a change keeps showing its last picture until the new one is ready, instead of flashing the outline, a blurred thumbnail or Updating this elevation drawing.<br><br><strong>20.99</strong> <b>Leader or dashed, your pick.</b> A spacing number too big for its gap can go on a thin leader (the line stays in the gap) or <b>dashed</b> (the line moves out past the pieces, with dashed lines back to them). <b>Tight gaps: Leader | Dashed</b> in Layout Guides, Dimensions, converts every number on the wall. Select a number and a Leader | Dashed switch under it changes just that one, so a wall can mix them; the panel says how many are set by hand. Dashed lines are placed before any leader, so a leader no longer takes the space a dashed line needed, and a gap between two stacked pieces, with no clean dashed spot, keeps its leader unless you set it dashed yourself. Reset dimension positions clears the per-number choices.<br><br><strong>20.98</strong> <b>Done no longer leaves the page small.</b> Coming back from editing a wall could show the deck page at a small fixed size until you pressed the preview button: the page was sized while Deck Studio was still hidden. The page now re-fits whenever the space around it changes, not only when the window is resized.<br><br><strong>20.97</strong> <b>A breaker page shows what it can be.</b> The breaker page's Layout dropdown is now <b>Page layout</b>: a small picture of each arrangement, so you can see where things go before picking. The drawing alone, + Legend, + Plan, Legend + plan, Notes left, Notes right, Full sheet (legend, notes and plan) and Full width. Click one and the page takes it; the legend, plan and note controls below still fine-tune. A layout without notes leaves them off that page without unticking them; one with notes, on a deck with none ticked, adds the hang-height and verify-on-site notes. Also fixed: changing a setting on a breaker or install page could leave it reading Updating this elevation drawing until you clicked away; it now redraws in place.<br><br><strong>20.96</strong> <b>Settings tabs are icons.</b> Units, Frame effects, Elevations and Display in Settings are now a ruler, a shadowed frame, a wall and a screen. Hover one for its name.<br><br><strong>20.95</strong> <b>The view tabs are a switcher.</b> Now that a wall can be edited from its deck page and a piece from wherever it is selected, the tabs along the top are just which job you are on: slimmer, with no dividers, and a key away. <b>Alt+1</b> Deck, <b>Alt+2</b> Frame Dashboard, <b>Alt+3</b> Elevation (also in the keyboard shortcuts list).<br><br><strong>20.94</strong> <b>Everyday fields first.</b> The Frame Dashboard opens on the fields used every day: code, image code, level, product, location, size, frame width, frame and mats. Quantity, sector, frame depth, rabbet, opening, bleed, print file, hardware and notes are one click away under <b>Show all fields</b> (also in Settings, Display), remembered on this computer. Nothing is removed: the hidden fields still fill in and still print. The Guides tab's <b>Heights from</b> row waits behind the same switch.<br><br><strong>20.93</strong> <b>Edit a piece where you see it.</b> Select one frame on a wall and its piece shows at the top of the Elevation side panel: width, height, location, title, artist and frame. Type a size and the frame changes on the wall; <b>Change frame</b> opens the frame library for it without leaving the wall. On a one-piece spec page the same panel leads Deck Studio's Page tab, and the page redraws as you change it. <b>All details in the Frame Dashboard</b> opens the rest, with a button there to come straight back.<br><br><strong>20.92</strong> <b>Edit a wall from the deck page.</b> In Deck Studio, double-click an empty part of the drawing on a breaker or install page (or click the small elevation on a spec page) and the wall opens full size right there: the view tabs and wall list step aside, and a bar under the wall says which wall and which page you are editing. Move frames, dimensions, anything; <b>Done</b> brings you back to the same page, redrawn with the change. A single click on the drawing still selects and draws as before.<br><br><strong>20.91</strong> <b>Bigger buttons and text.</b> Settings (the gear in the header) has a <b>Display</b> tab: Normal, Large or Larger makes the panels, buttons, tabs, dialogs and text bigger on this computer. The walls, deck pages and PDFs are not touched, so a bigger screen never changes a drawing. The header shrinks back just enough to fit a narrow window.<br><br><strong>20.90</strong> <b>Dimension numbers stay off the art.</b> When a spacing number is too big for its gap (a 2" gap in a stack), the dimension line now stays in the gap and only the number moves, on a thin leader, the way AutoCAD and Revit do it. The leader runs out through the gap and, when frames sit close on both sides, turns once in the space between them to reach open wall. Drag the number with its arrows and the leader follows; F mirrors it to the other side. Extension lines and leaders are now broken where they cross a frame, so a dimension pulled past a piece no longer strikes through it. The number's hover tip is shorter, so it no longer covers the number beside it. Reset dimension positions puts numbers back where the drawing places them.<br><br><strong>20.89</strong> <b>Layout Guides, tidied.</b> Showing or hiding every guide is a <b>Show</b> switch on the Layout Guides header, and <b>G</b> flips it; it was a bright bar reading My guides off. <b>Reset dimension positions</b> is a small reset icon on the Dimensions row, and says so when it has run. The This wall tick boxes (Baseboard, Hang height, Wall centre line) are no longer in capitals. Nothing in a saved project changes.<br><br><strong>20.88</strong> <b>Auto space is a tile.</b> It sits with the other Dimensions buttons at the same size instead of a long bar across the panel. A dashed edge marks it as a one-off action rather than a show/hide, and its caption reads Clear spacing once a wall has spacing.<br><br><strong>20.87</strong> <b>Type a gap, and a tape measure.</b> Double-click a spacing or edge-gap number on the wall and type the size you want: the frame on the far side moves to make it so, the way SketchUp and Revit let you type a distance instead of dragging until the number reads right. Grouped or selected frames move together. Inches, feet and inches (1'6"), fractions (3 1/2) and a typed unit (10cm) all work. New <b>Tape</b> tool (<b>T</b>, in the tool bar under Measure): click two points to read the distance across, up or down, and direct, without drawing a line; it snaps like Measure and never prints.<br><br><strong>20.86</strong> <b>Layout Guides, trimmed.</b> Lines and Free lines are one <b>Lines</b> button that shows or hides every line you drew (measurement lines and free lines, CL and level lines). <b>Auto space</b> is a labelled button under the Dimensions tiles, since it adds or clears spacing rather than showing it, and it says which it will do. <b>EQ</b> on spacing moved to Elevation settings (the gear), as a tick box under Dimensions. Grid and Centers are in a <b>Drafting aids</b> group that starts folded. One <b>My guides</b> switch hides every guide and brings back exactly the ones you had on; All on / off is gone, since it also lit the grid, centres and outlines. Nothing in a saved project changes.<br><br><strong>20.85</strong> <b>Sourced Object is its own product.</b> It used to draw and spec as Framed Art. Now it has a width, a height and a <b>Depth</b>, <b>Hardware (custom)</b>, and no frame, mat, glass, mount, backing or bleed; its spec reads Application, Hardware and Overall Dimensions (W x H x D). On a wall, and in every export, it is a dashed outline until a photo of the object is dropped on it. A <b>Sourcing</b> panel follows the studio's FSO tracker: Source (approved shops suggested), Purchasing link with an Open button, Lead time, Cost each (the same quote Production prices with), In stock (under 10, or fewer than the walls need, is flagged) and Alternatives. Preflight lists an object with no link or no cost, and the Production pack's Purchases sheet now uses the tracker's columns with the design half filled in. Also: nine em dashes written as HTML entities are gone from option text and tooltips.<br><br><strong>20.84</strong> <b>Sixteenths stay sixteenths, and Continue keeps your units.</b> Sizes were rounded to three decimals as they were stored, so a 13/16" rabbet became 0.813 the moment a frame was picked, and a 24-1/16" piece became 24.063 the next time anything on it was edited. They are kept exactly now, and a project with values the old rounding changed is put back when it opens. <b>Continue</b>, a restored version and undo now bring back the units the numbers were in: a centimetre project used to come back reading its sizes as inches. The Project Code example no longer runs out of its box.<br><br><strong>20.83</strong> <b>Leftover code cleared out.</b> 82 functions nothing in the app could reach any more are gone (about 800 lines): the old + LAYOUT and + SET buttons' chooser (options are made in Deck Studio), the toolbar fit and align menus, the dimension drag handles from before the current ones, and thin wrappers left by earlier redesigns. Nothing you can click changes. A new check fails the build if a function is left with no caller.<br><br><strong>20.82</strong> <b>Works with no signal, everywhere.</b> Elevation PNG export, the Oswald display type and the scale figure no longer download from the internet: they ship with the app and are kept on the device, so PNG export works on a site with no signal the first time. Prompts, tooltips and Preflight messages lose their long dashes. Tidy-up: a duplicate JSZip copy is gone, npm test runs the suite, and the README says what the app is.<br><br><strong>20.81</strong> <b>Project folders on your computer, filed like Dropbox.</b> <b>Set up my work folder</b> (once) finds or makes 00 ACTIVE PROJECTS in Documents or wherever you pick. <b>New project folder</b> takes the client and project folder names from Dropbox and optional levels (01-04, with ARTWORK and EGD folders if you want them) and builds the studio template, showing every folder as new or already there before Create. Existing folders are reused, even with slightly different names, and nothing is replaced. Pick an existing client or project folder to start from there. Farmhand <b>never writes into Dropbox</b> and refuses a folder that looks like it. New project also asks for the <b>Job code</b> (like BEYE-HILT-WAIL-2024, filled into the Project code so PDF names come out right). Choose a level to save into and the project is saved in its 06. FARMHAND, and deck PDFs go to its 01. PDF. Chrome and Edge on Mac and Windows; Safari downloads the folders as a zip.<br><br>
 <strong>20.80</strong> <b>18 new moodboard templates.</b> Templates > Moodboard has the studio's real moodboard layouts, measured from 144 pages across 27 projects: Bleed Mosaic (with or without artist captions), Inset Mosaic, Framed Row 3-Up and 4-Up, Featured Artists 4-Up, Even Grid 2x3, Free Collage + Notes, Gallery Wall, Hero + Stack, Reference Inset + Feature Artworks, Narrative Split, Style Wall, Palette Strip + Interiors, Keyword Overlay, Object Curation, Concept Columns and Material Bands. Each one uses the house heading, keyword line and image area, so pages made from different templates line up. The disclaimer on the older moodboard templates now reads "reference only" (it said "refernence").
 <strong>20.79</strong> Help's Video guides has <b>7. Preflight and Generate PDF</b>. Fixed while filming it: Preflight's <b>Page</b> button opened Deck Studio on the Project tab instead of the page; it now opens that page on the Pages tab. Preflight's spelling check no longer lists the starter deck's own filler text (a new project showed dozens of "possible misspellings" nobody wrote); text you have edited is still checked. The PDF carries its file name as its title, so the preview, Acrobat and Preview show <b>261119.Project.V1</b> instead of a random id.<br><br><strong>20.78</strong> In Help's <b>6. Deck Studio pages</b> video, the split screen now shows the Project tab's Include pages on the left and the Pages rail on the right: untick a page and its thumbnail leaves the deck.<br><br><strong>20.77</strong> Help's <b>6. Deck Studio pages</b> video is rebuilt and longer (about 80 seconds): the four Deck Studio buttons, adding a page with <b>+</b> and turning it into Keywords, a dark page, Group A/B/C, an elevation breaker, making your own template category, and a split screen of Include pages beside the page preview. Fixed while filming it: a spec page could show an old render (a default black frame and no artwork) after a piece was changed outside the Frame Dashboard, and Frame Recommendations could show old frames, until something rebuilt every preview; previews are now keyed on the piece itself. A new elevation breaker could say <b>Elevation capture failed</b> while the wall was only busy being drawn for another page; it now waits its turn. A page added with <b>+</b> takes the name of the template you apply (Keywords instead of New Page). The spec page panel says <b>Presentation layout (whole deck)</b>, and when one set differs from the deck (its own <b>One page</b>) it says so under the set.<br><br><strong>20.76</strong> Help's Video guides has <b>6. Deck Studio pages</b>: edit text on a page, drag a page in the rail, put a set on one page, and choose the presentation type and the pages it includes, in 30 seconds. Fixed while filming it: a page edited on the Pages tab (a retyped cover heading) still showed its old words in the Project tab's page preview until <b>Refresh preview</b>; the preview now redraws when you open the tab.<br><br><strong>20.75</strong> Help's Video guides has <b>5. The Elevation, start to finish</b> (about 2 minutes, in chapters): adding frames to a blank wall, spacing tips, every guide on the Guides tab, dragging the figure and dimensions clear of the art, a 7-piece salon hang, the Wall, Context and Glass tabs, and Elevation settings. Video 4 was re-recorded with a corrected caption.<br><br><strong>20.74</strong> <b>Spacing shows the gaps when you switch it on.</b> On the Elevation tab, Guides, <b>Spacing</b> on a wall with no gaps picked now dimensions every gap between neighbouring frames (the same as <b>Auto space</b> for that wall). It used to show nothing until a gap was picked with the letter chips on the Art tab; the chips still add or remove single gaps.<br><br><strong>20.73</strong> Help's Video guides has <b>4. Lay out the wall</b>: even gaps, hang height, centring, and the dimensions the install page prints, in 30 seconds. A gap is dimensioned by picking the next frame's letter on the Art tab, with <b>Spacing</b> on in Guides.<br><br><strong>20.72</strong> Help's Video guides has <b>3. Spec a piece</b>: on the Frame Dashboard, the overall size, a moulding from the frame library, the mat and the artwork, in 30 seconds.<br><br><strong>20.71</strong> <b>The footer updates as you type it.</b> In Deck Studio's <b>Project</b> tab, the page preview now shows the footer change the moment you type the Project Name, Project Code, Location or Version (it used to wait for <b>Refresh preview</b>). The footer reads: page number, PROJECT NAME – LOCATION | CODE.VERSION. Help's Video guides has a new one: <b>0. Start a new project</b>.<br><br><strong>20.70</strong> <b>Video guides in Help.</b> Help has a new <b>Video guides</b> section with short screen recordings: <b>1. Build the floor plan</b> (upload the plan, pin a placement, draw its wall line, pick a triptych) and <b>2. Add the client elevation</b> (add the sheet, crop what prints, scale it off a printed dimension, fit the art wall, measure the art). The Floor plan guide's Start here tab opens with the first one. They are recorded by Farmhand itself on a made-up hotel, so they can be re-made whenever the screens change.<br><br><strong>20.69</strong> <b>Build your own code style.</b> Categories tab, Item codes, <b>Build your own code…</b> (or Custom in the menu) opens the <b>code builder</b>: put a client's code together from parts, Category, Level (L1, 1 or 01), Plan fields you name yourself (Sector, Zone, Building, Wing...; up to four, each with its own letters such as S or Z), Fixed text and the Number (1, 01 or 001), with the separator you want between each. Drag a part by its grip to move it. A live preview and a table of plans, one column per plan field, show the first code on every plan. <b>Start from</b> has House, Category + number, Level, Level + Sector, Level + Zone and Building + Level. To turn Sector S16 into Zone Z16, rename the part and change its letters. A plan named Level 02 | Building A fills Building A by itself, and + Add code on a plan with no value asks once and keeps it. Item codes shows a column for each new field. The Floor plan guide's Code styles tab explains it, with examples from other kinds of projects.<br><br><strong>20.68</strong> <b>The floor plan says what to do first, and how codes are made.</b> The Items tab on a floor plan page now opens with <b>Set up this floor plan</b>: three steps that tick themselves off. <b>Plans</b> (one plan page per level, or per sector; <b>Plans…</b> opens the markup tool), <b>Code style</b> (<b>Codes…</b> goes to Item codes) and <b>Add and pin</b> (how many on this plan still need a pin, and <b>Show them</b>). It folds to one line once all three are done. Its <b>Guide</b> button opens the <b>Floor plan guide</b>, a small window that stays beside your work: Start here, Plans and sectors, Code styles (which to use for which kind of deck) and the Ford Hub L01 deck as a worked example; it is in Help too. Item codes on the Categories tab says what it does, says when to use the style you picked, and has <b>Which style?</b>. A plan named <b>Level 01 | Sector 10</b> now takes sector 10 the moment you name it (it used to wait until the project was opened again). <b>Size</b>, <b>Sketch</b> and the rate card line are off the floor plan: they are a PM's budget tool, and now appear only after <b>Budget sketch on the floor plan</b> in Production, Pricing (<b>Done budgeting</b> puts them away). The Categories tab's Quick set buttons read <b>Product types</b> and <b>Tiers</b>, so they fit.<br><br><strong>20.67</strong> <b>Fit the crop and the art wall with handles, and a clearer Client elevation panel.</b> The client sheet window no longer asks for one-shot clicks. <b>Crop the elevation</b> opens with a red box: drag it onto the elevation, drag its handles to trim, or drag on the sheet for a new box. In <b>Scale</b>, drag either end of the measure to fine-tune it. <b>The art wall</b> is now a green box at the wall's current size: drag it onto the wall in the drawing and drag its handles so the bottom edge sits on the floor, or type the width and height. A magnifier follows the handle you drag, and the arrow keys nudge (Shift for ten). On the Elevation tab, Wall tab, the Client elevation panel shows <b>Calibrated</b> or <b>Not calibrated</b> at the top and has one button, <b>Edit crop, scale &amp; wall</b>, which reopens the window with everything where you left it (a picture added on its own opens the same way). Page settings are grouped under <b>On the page</b>; the numbers and Place by hand are under <b>Advanced</b>. The red handles round the print area on the wall are gone (crop in the window instead); the wall-size handles stay. <b>Add a cropped image instead</b> is now a readable button.<br><br><strong>20.66</strong> <b>Crop the client drawing on the wall, give it a grey border, and drop a sheet straight in.</b> On the Elevation tab, Wall tab, a drawing that prints whole has <b>Crop the print area</b>: the whole sheet appears faded on the wall with the print area as a red box; drag an edge or corner to trim it (a long elevation trimmed down prints bigger, so its dimensions read), drag inside to slide to another part, then <b>Done cropping</b>. It is cut again from the full sheet, and the scale never changes. Or skip the button: the dashed box on the wall has <b>handles</b>; grab one, drag, and let go. The wall has handles too, on its right edge, top edge and top-right corner: drag to size the wall (quarter inches; the left end and the floor stay put). <b>Grey border</b> puts a thin light grey line round the drawing on the page, like the plan border (on by default; untick per wall, or <b>All walls</b>). Drag a sheet image from Finder onto the Client elevation panel to add it.<br><br><strong>20.65</strong> <b>Add the client's full sheet, pick the elevation on it, and calibrate: always.</b> On the Elevation tab, Wall tab, <b>+ Add client sheet</b> takes the whole elevation sheet as it came (a PNG or JPG of the PDF page) and opens it full screen in three steps: <b>Pick the elevation</b> (drag a box round it; the box is exactly what prints on the page), <b>Scale</b> (click both ends of a dimension printed on the drawing and type it, 11'-0" or 132"), and <b>The art wall</b> (click the floor at the wall's left and right ends, then the ceiling). Finish puts the drawing on the wall to scale, its floor on the wall's floor, and can set the wall to the drawing's size. The sheet is kept whole in the project; <b>Re-crop or recalibrate</b> reopens it, and other walls can <b>Use a sheet in this project</b> without adding it again. On the Elevations tab a dashed red box shows what <b>prints on the page</b>. <b>Calibration is required:</b> a client elevation added any way is marked <b>Not calibrated</b> (a red banner on the wall, Preflight lists it) and cannot be shown in the deck until it is. <b>Calibrate</b> now says on the wall what to click, draws the line it measured, and stops after two clicks.<br><br><strong>20.64</strong> <b>Frames printed as outlines show what's inside them again.</b> On a wall set to <b>Frames as outlines</b>, the install page printed empty black boxes with the client drawing showing through, while the Elevations tab showed the grey blocks lettered A, B, C. Each outline now has a white inside with the grey block and its letter when Wireframe is on, or the artwork once it's placed, the same as the Elevations tab. The frame itself is still a plain black outline with no shadow.<br><br><strong>20.63</strong> <b>The client elevation is cropped to the wall in the editor too, and the caption is plain Elevation again.</b> On a wall whose client elevation prints cropped to the wall, the Elevations tab now crops it at the wall the same way, so the editor shows what the page prints (the whole image still shows while you Place or Calibrate it). The caption under the drawing reads just <b>Elevation</b>; the source sheet is only added when you type one on the Wall tab.<br><br><strong>20.62</strong> <b>A wall page can print the client's whole drawing, with the art as outlines.</b> On the Elevation tab, Wall tab, once a client elevation is <b>Shown in deck</b>: choose <b>Print the whole drawing</b> to print everything you placed (the doors, returns and cabinets either side of the art wall) instead of cutting it off at the wall, so the install team sees the wall in its room and a wrong elevation is easy to spot. Beside it, <b>Frames as outlines</b> prints each piece as a plain black outline so the drawing reads through. The caption under the drawing now names the source sheet (Elevation \u00b7 AI4101-02), read off the drawing's name; type your own, or clear it to print just Elevation. <b>All walls</b> sets the drawing and the frame style on every wall at once.<br><br><strong>20.61</strong> <b>A border on a picture box now prints in the PDF.</b> A stroke set on an image box (a plan, a site photo) showed in Deck Studio but was left out of the exported PDF; it now prints in the same colour and weight.<br><br><strong>20.60</strong> <b>A thin grey border round the plan on floorplan pages.</b> A plan cropped to a section used to end in lines running off into space; a light 0.5 pt grey line round it now shows the crop is on purpose. It is on by default. To turn it off, open a floorplan page in Deck Studio, Plan tab: untick <b>Border round the plan</b> for that page, or use <b>All plans</b> to switch it on or off on every floorplan page at once.<br><br><strong>20.59</strong> <b>The red ELEVATION REQUIRED stamp no longer runs into the plan, and you can click it.</b> On a wall page, a note under the stamp that wraps to two lines now lifts the stamp up instead of growing down into the floor plan thumbnail. In Deck Studio, click the stamp for three choices: <b>Edit the note on this wall</b> (opens the wall in Elevations with the note ready to type), <b>Remove Elevation required</b>, or <b>Make it a movable note on this page</b>, which turns this page's stamp into two ordinary notes you can drag, nudge and retype (the wall's own stamp steps aside on that page).<br><br><strong>20.58</strong> <b>A client or brand logo uploaded as an SVG prints sharp at any zoom.</b> If the logo is one colour, the footer draws it as shapes, the same way it draws the Farmboy logo: in its own colour on light pages, white on dark ones. Logos exported from Illustrator work, rounded corners, circles and transforms included. An SVG with more than one colour, outlines (strokes), gradients, clipping masks or embedded pictures prints as a picture, as before. PNG and JPG logos still print as pictures; for the sharpest footer, upload a one-colour SVG.<br><br><strong>20.57</strong> <b>The Farmboy logo in the PDF is now vector.</b> It used to go in as a picture, which some PDF viewers drew with jagged edges at normal zoom (zoomed in it looked fine). The footer and cover logo are now drawn as shapes, so they stay sharp at any zoom, in any viewer and in print. A client or brand logo you add to the footer is now smoothly scaled to print size when it's added, instead of going in at full upload size, and its white version on dark pages keeps soft edges instead of a stair-stepped outline.<br><br><strong>20.56</strong> <b>Order workbook: one Excel file a PM can start the purchase order from.</b> Frame Dashboard, Export menu, <b>Order workbook (Excel)</b> (also on Production, Pricing). The first tab is a Farmboy-branded order sheet: our logo, the project and client, yellow cells for the PM (Salesforce opportunity, PO, status, dates), then every piece with its picture, item and image code, title, location, sizes, frame, mat, glass, paper, vendor, quantity and prices, with totals that stay live in Excel (shipping, installation and tax are yellow for the PM). The second tab is the Salesforce SF Import Template, its 11 columns at the top and nothing else, so it can be imported as it stands or saved as a CSV; the third is the Vendor codes list. The Salesforce CSV button still works and matches the tab line for line.<br><br><strong>20.55</strong> <b>Clicking a pin on a floor plan highlights it instead of opening its spec page.</b> In Deck Studio, a click on a pin lights it up along with its line in the legend, so a small nudge while moving a pin no longer jumps you to the spec page. The highlighted legend line gets a diamond grip on the left (drag it up or down the list) and up and down arrows on the right (move it one place per click). The pin number and the legend update together and stay highlighted as the code changes. Click the legend line itself to open the spec page. Click the picked pin again, click empty plan, or press Esc to let it go. Hover a legend line to see its pin. Pins in the exported PDF still link to their spec pages.<br><br><strong>20.54</strong> <b>The Coding cheat sheet opens as a popup.</b> The <b>Coding cheat sheet</b> button at the top of Help (or <b>Open as a popup</b> in its Reference section) opens the sheet in a small window that floats over your work and stays open: drag it by its title bar, pick a part from its tabs (naming supporting files, art types, public domain sources and rules, remixing, new asset codes, spec page fields), close it with the x or Esc. Supporting file names now say why the date is the drawing set's: a client's updated set shows at a glance which plan or elevation is current.
 <strong>20.53</strong> <b>The studio's Coding cheat sheet is in Help.</b> Help > Reference has a <b>Coding cheat sheet</b> section: how to name supporting files (PLAN, ELEV, REND, MOCK, FINISH, FRAME and REF codes), the art types and their image codes with Medium or Application, the approved public domain sources, the public domain and Creative Commons rules, which assets can be remixed and under what code, how a new asset is coded, and what each spec page row holds.
@@ -55558,6 +57421,7 @@ function _elevWrapPadding() {
 }
 
 function drawElevAll() {
+    try { _elevReadoutSync(); } catch (e) {}   // 21.09: what is selected, in the drawing's corner
     if (typeof wireElevArtworkDrop === 'function') wireElevArtworkDrop();
     // An art option owns its artwork and NOTHING else, so it re-reads size, position and
     // frame spec off its master here. Lazily, at the point of use, rather than pushed from
@@ -55622,7 +57486,9 @@ function drawElevAll() {
     if (_elevExportFloor > 0) { wsW = Math.max(wsW, ELEV_EXPORT_MIN_WS_W); wsH = Math.max(wsH, ELEV_EXPORT_MIN_WS_H); }
     const pad = _elevWrapPadding();
     const usableW = Math.max(240, wsW - pad.x - SB_RESERVE);
-    const usableH = Math.max(240, wsH - pad.y - SB_RESERVE);
+    // Editing a wall from a deck page (20.92): the Done bar along the bottom gets its own room.
+    const _focusRoom = (_elevExportFloor > 0 || !document.documentElement.classList.contains('focus-edit')) ? 0 : FOCUS_EDIT_BAR_ROOM;
+    const usableH = Math.max(240, wsH - pad.y - SB_RESERVE - _focusRoom);
     let baseScale = Math.min(usableW / wallW, usableH / wallH);
     // A capture for a wall printed across several pages is drawn that many times wider,
     // with the numbers and ticks their usual size (19.80, _elevCaptureZoom).
@@ -57594,16 +59460,25 @@ function _elevWallGuidesSync() {
         html += '<label class="ewg-row" title="Numbers print straight on the graphic, with no white box behind them. Any line that would run under a number stops short of it instead, as if masked.">'
             + '<input type="checkbox" data-ewg="knock"' + (_elevDimKnockout(e) ? ' checked' : '') + ' onchange="setElevDimKnockout(this.checked)"> No white boxes behind numbers</label>';
     }
+    // 21.08: TYPICAL GAP LIVES HERE, not in Layout Guides. It is this wall's setting (typGapIn,
+    // typGapHide), and the tick box only means anything with a gap typed, so they are one item,
+    // with a line under it saying what it is doing (the placeholder 3 read as a set value).
+    const typHtml = '<div class="ewg-typ" id="typGapRow" title="The spacing most gaps on this wall share. Its pages print it as a note once; tick the box and gaps of that size lose their numbers. Any other gap keeps its number.">'
+        + '<div class="ewg-row"><span style="flex:none;">Typical gap</span>'
+        + '<input type="text" id="typGapInput" class="lg-typ-in" inputmode="decimal" placeholder="none" onchange="setTypGap(this.value)" aria-label="Typical gap">'
+        + '<span class="lg-typ-unit" id="typGapUnit">' + _svgEsc(elevUnit) + '</span></div>'
+        + '<label class="ewg-row lg-typ-hide"><input type="checkbox" id="typGapHide" onchange="setTypGapHide(this.checked)"> Leave matching gaps unlabelled</label>'
+        + '<div class="ewg-note" id="typGapNote"></div></div>';
     if (_isEgdWall(e)) {
         html += '<div class="ewg-note">An EGD wall shows no centre line or hang height.</div>';
-        box.innerHTML = html; return;
+        box.innerHTML = html + typHtml; try { _syncTypGapRow(); } catch (err) {} return;
     }
     html += '<label class="ewg-row" title="The dashed hang line, its ' + _svgEsc(hangTxt) + ' dimension and the target. Turn off where the art is hung to a shelf, booth or furniture instead; the install note then says to work from the dimensions shown.">'
         + '<input type="checkbox" data-ewg="hang"' + (_elevHangOn(e) ? ' checked' : '') + ' onchange="setElevHangGuide(this.checked)"> Hang height (' + _svgEsc(hangTxt) + ')</label>';
     // 20.28: what this wall's heights are measured from, when the client's markup says.
     const _dd = (e.datum && typeof e.datum === 'object') ? e.datum : {};
     const _ddH = parseFloat(_dd.hIn);
-    html += '<div class="ewg-row ewg-datum" title="When the client gives heights from a chair rail, counter or panel, name it and give its height above the floor. The hang dimension then runs from it and is labelled ABOVE CHAIR RAIL, never AFF. Blank = the floor.">'
+    html += '<div class="ewg-row ewg-datum" data-detail="more" title="When the client gives heights from a chair rail, counter or panel, name it and give its height above the floor. The hang dimension then runs from it and is labelled ABOVE CHAIR RAIL, never AFF. Blank = the floor.">'
         + '<span style="flex:none;">Heights from</span>'
         + '<input type="text" data-ewg="datum-name" list="ewgDatumList" placeholder="Floor" value="' + _svgEsc(_dd.name || '') + '" style="flex:1; min-width:0;"'
         + ' onchange="setElevDatum(this.value, this.parentElement.querySelector(\'[data-ewg=datum-h]\').value)">'
@@ -57624,7 +59499,8 @@ function _elevWallGuidesSync() {
     } else {
         html += '<div class="ewg-note">To centre art on furniture, draw it on the Context tab and pick it here.</div>';
     }
-    box.innerHTML = html;
+    box.innerHTML = html + typHtml;
+    try { _syncTypGapRow(); } catch (err) {}
 }
 // A CENTRE LINE BREAKS AROUND A CONTEXT LABEL (19.68). A CL through a credenza runs down
 // the block's middle, which is exactly where its label sits, so the dashes struck
@@ -61056,11 +62932,133 @@ function setDimLiftSide(id, s) {
     if (!ce.dimLiftSide || typeof ce.dimLiftSide !== 'object') ce.dimLiftSide = {};
     ce.dimLiftSide[id] = s;
 }
-function resetDimOffsets() {
+// WHERE A NUMBER ON A LEADER SITS (20.90): its centre relative to the midpoint of its line,
+// in inches. Its own map, like dimLiftSide, so snapDimOffset never aligns against it. An
+// untouched dim has none and is placed by the drawing (_dimAutoCallout holds that, for the
+// current wall, so a drag starts from the number you can see). Returned in elevUnit.
+let _dimAutoCallout = { elev: null, m: {} };
+function getDimCallout(id) {
     const ce = elevations[currentElevIndex];
-    if (ce) { ce.dimOffsets = {}; ce.hiddenDims = {}; delete ce.dimLiftSide; (ce.customLines || []).forEach(l => { if (l) delete l.lblSide; }); }
+    const v = ce && ce.dimCallout && ce.dimCallout[id];
+    const k = unitFactor('in', elevUnit);
+    if (v && isFinite(v.x) && isFinite(v.y)) return { x: v.x * k, y: v.y * k, stored: true };
+    const a = (ce && _dimAutoCallout.elev === _elevId(ce)) ? _dimAutoCallout.m[id] : null;
+    return a ? { x: a.x * k, y: a.y * k, stored: false } : null;
+}
+function setDimCallout(id, v) {
+    const ce = elevations[currentElevIndex];
+    if (!ce) return;
+    if (!v) { if (ce.dimCallout) { delete ce.dimCallout[id]; if (!Object.keys(ce.dimCallout).length) delete ce.dimCallout; } return; }
+    if (!isFinite(v.x) || !isFinite(v.y)) return;
+    const k = unitFactor(elevUnit, 'in');
+    if (!ce.dimCallout || typeof ce.dimCallout !== 'object') ce.dimCallout = {};
+    ce.dimCallout[id] = { x: v.x * k, y: v.y * k };
+}
+// ── LEADER OR DASHED, PER NUMBER AND PER WALL (20.99) ────────────────────────
+// "Is it possible to switch between the dashed line dims between pictures and the leader
+// line version, and have the ability to combo them, or convert them to leader line or just
+// dashed lines" (Jordan). A spacing number too big for its gap goes one of two ways:
+//   'leader' (20.90): the line stays in the gap, the number goes out on a thin leader;
+//   'dashed': the LINE moves out past the pieces, with dashed extension lines back to them,
+//             and the number sits beside it (how the drawings read before 20.90).
+// The wall has a default (`dimModeAll`, leader unless set) and any number can differ
+// (`dimMode[id]`), so a wall can mix them. A line dragged by hand (a stored offset) is
+// dashed already, so with no setting of its own it reads as dashed.
+function _dimModeOf(id) {
+    const ce = elevations[currentElevIndex];
+    if (!ce) return 'leader';
+    const m = ce.dimMode && ce.dimMode[id];
+    if (m === 'leader' || m === 'dashed') return m;
+    if (typeof (ce.dimOffsets || {})[id] === 'number') return 'dashed';
+    return ce.dimModeAll === 'dashed' ? 'dashed' : 'leader';
+}
+// One number. Switching clears what belonged to the other style (a dragged line, a placed
+// number), so the new style starts from its automatic place.
+function setDimMode(id, mode) {
+    const ce = elevations[currentElevIndex];
+    if (!ce || (mode !== 'leader' && mode !== 'dashed')) return;
+    if (!ce.dimMode || typeof ce.dimMode !== 'object') ce.dimMode = {};
+    ce.dimMode[id] = mode;
+    if (ce.dimOffsets) delete ce.dimOffsets[id];
+    setDimCallout(id, null);
+    setDimLiftSide(id, 0);
+}
+// The whole wall: converts every spacing number, dropping per-number styles and positions.
+function setDimModeAll(mode) {
+    const ce = elevations[currentElevIndex];
+    if (!ce || (mode !== 'leader' && mode !== 'dashed')) return;
+    if (mode === 'dashed') ce.dimModeAll = 'dashed'; else delete ce.dimModeAll;
+    delete ce.dimMode;
+    const offs = ce.dimOffsets || {};
+    Object.keys(offs).forEach(k => { if (k.indexOf('spacing-') === 0 && k.slice(-4) !== '-lbl') delete offs[k]; });
+    if (ce.dimCallout) Object.keys(ce.dimCallout).forEach(k => { if (k.indexOf('spacing-') === 0) delete ce.dimCallout[k]; });
+    if (ce.dimCallout && !Object.keys(ce.dimCallout).length) delete ce.dimCallout;
+    if (typeof pushHistory === 'function') pushHistory();
+    drawElevAll();
+}
+// ── TYPICAL GAPS GO UNLABELLED (21.01) ─────────────────────────────────────
+// A salon hang with every gap 3" printed 3" on every gap. The wall's Typical gap (20.28,
+// `typGapIn`, inches) already prints "Typical spacing between frames is 3" unless dimensioned
+// otherwise" on its page; with `typGapHide` the gaps that match it are not dimensioned at all,
+// the way install drawings say it once. A gap that differs keeps its number.
+const TYP_GAP_TOL_IN = 1 / 32;
+function _typGapSkips(gapInUnit) {
+    const ce = elevations[currentElevIndex];
+    if (!ce || !ce.typGapHide) return false;
+    const t = parseFloat(ce.typGapIn);
+    if (!(isFinite(t) && t > 0)) return false;
+    return Math.abs(gapInUnit * unitFactor(elevUnit, 'in') - t) <= TYP_GAP_TOL_IN;
+}
+function setTypGap(valueInUnit) {
+    const ce = elevations[currentElevIndex]; if (!ce) return;
+    const n = parseFloat(valueInUnit);
+    if (isFinite(n) && n > 0) ce.typGapIn = n * unitFactor(elevUnit, 'in'); else { delete ce.typGapIn; delete ce.typGapHide; }
+    if (typeof pushHistory === 'function') pushHistory();
+    drawElevAll();
+}
+function setTypGapHide(on) {
+    const ce = elevations[currentElevIndex]; if (!ce) return;
+    if (on && parseFloat(ce.typGapIn) > 0) ce.typGapHide = true; else delete ce.typGapHide;
+    if (typeof pushHistory === 'function') pushHistory();
+    drawElevAll();
+}
+function _syncTypGapRow() {
+    const inp = document.getElementById('typGapInput'), cb = document.getElementById('typGapHide');
+    const ce = elevations[currentElevIndex];
+    if (!inp || !cb) return;
+    const t = ce ? parseFloat(ce.typGapIn) : NaN;
+    const has = isFinite(t) && t > 0;
+    if (document.activeElement !== inp) inp.value = has ? String(_elevHeightInUnit(t)) : '';
+    inp.placeholder = 'none';   // 21.08: a grey 3 read as a set value
+    const u = document.getElementById('typGapUnit'); if (u) u.textContent = elevUnit;
+    cb.disabled = !has; cb.checked = !!(has && ce.typGapHide);
+    const lab = cb.closest('label'); if (lab) lab.classList.toggle('is-off', !has);
+    // Say what it is doing (21.08): "not sure if it works" was the question.
+    const note = document.getElementById('typGapNote');
+    if (note) {
+        const g = has ? elevFmt(_elevHeightInUnit(t)) + unitSuffix() : '';
+        note.textContent = !has ? 'Type the spacing most gaps share; this wall\u2019s pages then say it once.'
+            : (ce.typGapHide ? 'Gaps of ' + g + ' have no number. The page note says: typical spacing ' + g + ' unless dimensioned otherwise.'
+                : 'The page note says: typical spacing ' + g + ' unless dimensioned otherwise. Tick to drop the matching numbers.');
+    }
+}
+function _syncDimModeRow() {
+    try { _syncTypGapRow(); } catch (e) {}
+    const row = document.getElementById('dimModeRow'); if (!row) return;
+    const ce = elevations[currentElevIndex];
+    const all = (ce && ce.dimModeAll === 'dashed') ? 'dashed' : 'leader';
+    row.querySelectorAll('[data-dim-mode]').forEach(b => { const on = b.getAttribute('data-dim-mode') === all; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    const own = (ce && ce.dimMode) ? Object.keys(ce.dimMode).filter(k => ce.dimMode[k] !== all).length : 0;
+    const n = document.getElementById('dimModeMixed');
+    if (n) { n.textContent = own ? own + ' set by hand' : ''; n.title = own ? 'Click Leader or Dashed to convert every number on this wall' : ''; }
+}
+function resetDimOffsets(tell) {
+    const ce = elevations[currentElevIndex];
+    if (ce) { ce.dimOffsets = {}; ce.hiddenDims = {}; delete ce.dimLiftSide; delete ce.dimCallout; delete ce.dimMode; (ce.customLines || []).forEach(l => { if (l) delete l.lblSide; }); }
     drawElevAll();
     if (typeof pushHistory === 'function') pushHistory();
+    // 20.89: the button is a small icon now, so say it worked.
+    if (tell) { try { _toast('Dimension positions reset', 'Ctrl+Z puts them back.'); } catch (e) {} }
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -62608,7 +64606,7 @@ function _syncMagnetBtn() {
     btn.classList.toggle('active', anyDims);
     // 20.86: a labelled action now, so it says what the next click does.
     const lbl = document.getElementById('autoSpacingLbl');
-    if (lbl) lbl.textContent = anyDims ? 'Clear spacing on this wall' : 'Auto space every gap';
+    if (lbl) lbl.textContent = anyDims ? 'Clear spacing' : 'Auto space';   // 20.88: a tile caption, so short
 }
 // Magnet quick-button: if any spacing dims exist, clear them all; otherwise
 // auto-dimension the gap between every pair of ADJACENT frames — each frame to
@@ -62684,11 +64682,12 @@ function toggleMyElevGuides() {
     }
     _elevGuidesMasterSync();
 }
-// The button says what it will do next.
+// The header switch shows whether any guide is on.
 function _elevGuidesMasterSync() {
     const on = _elevAnyGuideOn();
-    const ml = document.getElementById('myGuidesLbl'); if (ml) ml.textContent = on ? 'My guides off' : 'My guides on';
-    const mb = document.getElementById('myGuidesToggle'); if (mb) mb.classList.toggle('active', on);
+    // 20.89: a switch on the header shows the state (it was a button naming the next click).
+    const mb = document.getElementById('myGuidesToggle');
+    if (mb) { mb.classList.toggle('on', on); mb.setAttribute('aria-checked', on ? 'true' : 'false'); }
 }
 function _spacingScopePopup() {
     const old = document.getElementById('spacingScopePopup'); if (old) old.remove();
@@ -62826,12 +64825,8 @@ function _spacingAutoPlace(o) {
     const mid = (o.lo + o.hi) / 2;
     const toW = (a0, a1, p0, p1) => H ? { x0: a0, x1: a1, y0: p0, y1: p1 } : { x0: p0, x1: p1, y0: a0, y1: a1 };
     const obst = o.obstacles.map(r => ({ x0: r.x0 - pad, y0: r.y0 - pad, x1: r.x1 + pad, y1: r.y1 + pad }));
-    // Covering the edge of one of the two frames being measured is a sliver beside the
-    // gap; covering any other piece (or another number) is worse, so it counts triple.
-    const wt = o.obstacles.map(r => (r.f && (o.own || []).indexOf(r.f) >= 0) ? 1 : 3);
     const wallP = H ? o.wallH : o.wallW;
     const bands = [o.band1, o.band2].filter(Boolean);
-    const ovLo = Math.max(...bands.map(b => b.lo)), ovHi = Math.min(...bands.map(b => b.hi));
     // What a line at P with its number on `side` puts on the wall.
     const parts = (P, side) => {
         const lab = side > 0 ? [P + lift, P + lift + lp] : [P - lift - lp, P - lift];
@@ -62844,57 +64839,145 @@ function _spacingAutoPlace(o) {
         });
         return out;
     };
-    const score = (P, side) => {
+    // ── THE NUMBER GOES OUT ON A LEADER (20.90) ──────────────────────────────
+    // A number too big for its gap used to move the WHOLE LINE: along the column, which
+    // put a tight stack's number over its own frames, or out past the group, with dashed
+    // extension lines running back across whatever was in the way. AutoCAD and Revit keep
+    // the dimension line where it measures and move only the text, with a leader. Same
+    // here: the line stays in the gap, the leader leaves its midpoint THROUGH the gap
+    // (clear by definition), and either runs straight out to the number or turns once in
+    // the gutter beside the column and runs to open space above or below. Covering any
+    // frame or number is equally bad now (weight 3 for all), and a leader pays for what
+    // it crosses at its real thickness.
+    const am = mid, P0 = o.base;
+    const A = (r) => H ? [r.x0, r.x1] : [r.y0, r.y1];          // a rect's extent along the line
+    const Pp = (r) => H ? [r.y0, r.y1] : [r.x0, r.x1];         // ...and across it
+    const lt = 1 / S;                                          // a leader is a hairline
+    const numRect = (na, np) => toW(na - la / 2, na + la / 2, np - lp / 2, np + lp / 2);
+    // The leader for a number centred at (na, np): across the line first, then along it.
+    const leaderOf = (na, np) => {
+        const sp = Math.sign(np - P0) || 1;
+        if (Math.abs(na - am) <= la / 2) {                     // straight out
+            const pEnd = np - sp * lp / 2;
+            return { segs: [toW(am - lt / 2, am + lt / 2, Math.min(P0, pEnd), Math.max(P0, pEnd))], len: Math.abs(pEnd - P0), bend: 0 };
+        }
+        const sa = Math.sign(na - am), aEnd = na - sa * la / 2;
+        return { segs: [toW(am - lt / 2, am + lt / 2, Math.min(P0, np), Math.max(P0, np)),
+                        toW(Math.min(am, aEnd), Math.max(am, aEnd), np - lt / 2, np + lt / 2)],
+                 len: Math.abs(np - P0) + Math.abs(aEnd - am), bend: 1 };
+    };
+    const offWall = (rc) => {
+        const l0 = H ? rc.y0 : rc.x0, l1 = H ? rc.y1 : rc.x1, m0 = H ? rc.x0 : rc.y0, m1 = H ? rc.x1 : rc.y1;
+        const wallA = H ? o.wallW : o.wallH;
+        return 2 * ((Math.max(0, l1 - wallP) + Math.max(0, -l0)) * la + (Math.max(0, m1 - wallA) + Math.max(0, -m0)) * lp);
+    };
+    // Obstacles are frames, placed numbers, and LINES (every spacing line on the wall, known
+    // up front since lines no longer move, plus leaders already drawn). Worst first: a
+    // number on a frame or another number (any touch costs a whole number's area A, plus
+    // its cover), a leader across one (2A: a frame cuts it in two), a number on a line
+    // (A/2), a leader across a line (A/4). The dim's own line is never an obstacle.
+    const AREA = la * lp;
+    const mine = (r) => r.id && r.id === o.id;
+    const coverCost = (rc, i) => {
+        const r = o.obstacles[i];
+        if (mine(r)) return 0;
+        if (r.kind === 'line') return _dimOverlapArea(rc, obst[i]) > 0 ? AREA / 2 : 0;
+        const ov = _dimOverlapArea(rc, r);
+        return (ov > 0 ? AREA + 3 * ov : 0) + 0.25 * _dimOverlapArea(rc, obst[i]);
+    };
+    const crossCost = (q, i) => {
+        const r = o.obstacles[i];
+        if (mine(r)) return 0;
+        if (r.kind === 'line') return _dimOverlapArea(q, obst[i]) > 0 ? AREA / 4 : 0;
+        const ov = _dimOverlapArea(q, r);
+        return ov > 0 ? 2 * AREA + 3 * ov : 0;
+    };
+    const scoreCallout = (na, np) => {
+        const rc = numRect(na, np), ld = leaderOf(na, np);
         let s = 0;
-        const ps = parts(P, side);
-        // True cover, plus a quarter for merely crowding inside the padding.
-        ps.forEach(q => o.obstacles.forEach((r, i) => { s += wt[i] * (_dimOverlapArea(q, r) + 0.25 * _dimOverlapArea(q, obst[i])); }));
-        // Off the wall it would fight the outer wall dims: count it double.
-        const lab = ps[0], l0 = H ? lab.y0 : lab.x0, l1 = H ? lab.y1 : lab.x1;
-        s += 2 * (Math.max(0, l1 - wallP) + Math.max(0, -l0)) * la;
-        // A line still inside the column both frames share whose number hangs off the
-        // side of it: that overhang lands in the next gap, where other dims and their
-        // extension lines run. Counted like covering a frame edge, or a number half off
-        // a tight stack scores better than one sitting squarely over its gap.
-        if (bands.length === 2 && ovHi > ovLo && P >= ovLo && P <= ovHi) {
-            s += ((l1 - l0) - Math.max(0, Math.min(l1, ovHi) - Math.max(l0, ovLo))) * la;
-        }
-        return s;
+        o.obstacles.forEach((r, i) => {
+            s += coverCost(rc, i);
+            ld.segs.forEach(q => { s += crossCost(q, i); });
+        });
+        return s + offWall(rc);
     };
-    // Walk outward until nothing is hit: from just past both frames, hop over whatever
-    // the number, line or extensions land on.
-    const walk = (side) => {
-        let P = side > 0 ? Math.max(...bands.map(b => b.hi)) + t + pad : Math.min(...bands.map(b => b.lo)) - t - pad;
-        for (let i = 0; i < 24; i++) {
-            const hits = obst.filter(r => parts(P, side).some(q => _dimOverlapArea(q, r) > 0));
-            if (!hits.length) break;
-            P = side > 0 ? Math.max(...hits.map(r => H ? r.y1 : r.x1)) + t
-                         : Math.min(...hits.map(r => H ? r.y0 : r.x0)) - t;
-        }
-        return P;
-    };
-    const cands = [{ P: o.base, side: 1 }, { P: o.base, side: -1 }];
-    if (bands.length) { cands.push({ P: walk(1), side: 1 }); cands.push({ P: walk(-1), side: -1 }); }
-    // The number centred across the column both frames share, inside the gap.
-    if (bands.length === 2 && ovHi > ovLo) {
-        const c = (ovLo + ovHi) / 2;
-        cands.push({ P: c - lift - lp / 2, side: 1 }, { P: c + lift + lp / 2, side: -1 });
+    const hitsAt = (rc) => obst.filter((r, i) => !mine(o.obstacles[i]) && _dimOverlapArea(rc, r) > 0);
+    // DASHED (20.99): the line itself moves out past the pieces, the number beside it on the
+    // outside, dashed extension lines back to each frame. Tried both sides, hopping anything
+    // the line or its number lands on; least cover wins, then the nearer.
+    if (o.mode === 'dashed' && bands.length) {
+        const dc = [];
+        [1, -1].forEach(side => {
+            const E = side > 0 ? Math.max(...bands.map(b => b.hi)) : Math.min(...bands.map(b => b.lo));
+            let P = E + side * (pad * 2 + DIM_DASHED_CLEAR_PX / S);
+            for (let i = 0; i < 24; i++) {
+                const pr = parts(P, side);
+                const h = hitsAt(pr[0]).concat(hitsAt(pr[1]));
+                if (!h.length) break;
+                P = side > 0 ? Math.max(...h.map(r => Pp(r)[1])) + pad + lift : Math.min(...h.map(r => Pp(r)[0])) - pad - lift;
+            }
+            const pr = parts(P, side);
+            let sc = 0;
+            o.obstacles.forEach((r, i) => { sc += coverCost(pr[0], i); pr.slice(1).forEach(q => { sc += crossCost(q, i); }); });
+            dc.push({ s: sc + offWall(pr[0]), d: Math.abs(P - P0), side, P, rect: pr[0], line: pr[1] });
+        });
+        const dMin = Math.min(...dc.map(c => c.s));
+        const dBest = dc.filter(c => c.s <= dMin * 1.1 + 1e-6).sort((x, y) => (x.d - y.d) || (y.side - x.side))[0];
+        // Dashed for the WALL, but no clean place for this one (a gap between two stacked
+        // pieces, with frames out both ways): it keeps its leader. Picked for this number
+        // alone, it goes dashed anyway: the designer asked for exactly that.
+        if (o.modeOwn || dBest.s < 2 * AREA) return { off: dBest.P - P0, side: dBest.side, rect: dBest.rect, line: dBest.line };
+        if (o.deferLeader) return { defer: true };   // routed with the leaders, after every dashed line
     }
-    // Least cover wins. Within 10% of it, the number that stays inside the column the
-    // two frames share (it does not hang into the next gap, where other dims run), then
-    // the shorter move, then above / right (the default side).
-    const ovw = (lo, hi) => Math.max(0, hi - lo);
-    cands.forEach(c => {
-        c.s = score(c.P, c.side); c.d = Math.abs(c.P - o.base);
-        const lab = parts(c.P, c.side)[0], l0 = H ? lab.y0 : lab.x0, l1 = H ? lab.y1 : lab.x1;
-        c.o = (bands.length === 2 && ovHi > ovLo) ? (l1 - l0) - ovw(Math.max(l0, ovLo), Math.min(l1, ovHi)) : 0;
+    const cands = [];
+    // In place: the number lifted beside its line, no leader (a gap that is nearly wide enough).
+    [1, -1].forEach(side => {
+        const rc = parts(P0, side)[0];
+        let s = 0; o.obstacles.forEach((r, i) => { s += coverCost(rc, i); });
+        cands.push({ s: s + offWall(rc), len: 0, bend: 0, side, rect: rc });
     });
+    if (bands.length) [1, -1].forEach(side => {
+        const E = side > 0 ? Math.max(...bands.map(b => b.hi)) : Math.min(...bands.map(b => b.lo));
+        // Straight: just past the column, hopping anything the number lands on.
+        let np = E + side * (pad * 2 + lp / 2);
+        for (let i = 0; i < 24; i++) {
+            const h = hitsAt(numRect(am, np));
+            if (!h.length) break;
+            np = side > 0 ? Math.max(...h.map(r => Pp(r)[1])) + lp / 2 + pad : Math.min(...h.map(r => Pp(r)[0])) - lp / 2 - pad;
+        }
+        cands.push({ na: am, np, side });
+        // Bent: turn in the gutter between the column and the next thing beside it, then
+        // run along to open space. The gutter is found from what the straight leader meets.
+        const near = o.obstacles.filter(r => { if (r.kind === 'line') return false; const [a0, a1] = A(r), [p0, p1] = Pp(r); return a0 < am && a1 > am && (side > 0 ? p0 >= E - 1e-6 : p1 <= E + 1e-6); });
+        const N = near.length ? (side > 0 ? Math.min(...near.map(r => Pp(r)[0])) : Math.max(...near.map(r => Pp(r)[1]))) : null;
+        if (N === null) return;
+        const g = (E + N) / 2;
+        [1, -1].forEach(u => {
+            let na = am + u * (la / 2 + pad);
+            for (let i = 0; i < 24; i++) {
+                const h = hitsAt(numRect(na, g));
+                if (!h.length) break;
+                na = u > 0 ? Math.max(...h.map(r => A(r)[1])) + la / 2 + pad : Math.min(...h.map(r => A(r)[0])) - la / 2 - pad;
+            }
+            cands.push({ na, np: g, side });
+        });
+    });
+    cands.forEach(c => {
+        if (c.rect) return;
+        const ld = leaderOf(c.na, c.np);
+        c.s = scoreCallout(c.na, c.np); c.len = ld.len; c.bend = ld.bend; c.rect = numRect(c.na, c.np);
+    });
+    // Least cover wins; within 10% of it, the shorter leader, a straight one before a bend,
+    // then above / right (the default side).
     const sMin = Math.min(...cands.map(c => c.s));
-    const near = cands.filter(c => c.s <= sMin * 1.1 + 1e-6);
-    near.sort((a, b) => (a.o - b.o) || (a.d - b.d) || (b.side - a.side));
-    const best = near[0];
+    const pick = cands.filter(c => c.s <= sMin * 1.1 + 1e-6);
+    pick.sort((x, y) => (x.len - y.len) || (x.bend - y.bend) || (y.side - x.side));
+    const best = pick[0];
     if (!best) return null;
-    return { off: best.P - o.base, side: best.side, rect: parts(best.P, best.side)[0] };
+    if (!('na' in best)) return { off: 0, side: best.side, rect: best.rect };
+    // The number's centre in world coords (elevUnit), for createElevArchSpacing.
+    const cx = H ? best.na : best.np, cy = H ? best.np : best.na;
+    return { off: 0, side: best.side, rect: best.rect, callout: { x: cx, y: cy }, segs: leaderOf(best.na, best.np).segs };
 }
 // ── TYPE A SIZE TO MOVE A FRAME (20.87) ────────────────────────────────────
 // SketchUp and Revit both let you set a distance by typing it: drag, then type, or click
@@ -63118,62 +65201,89 @@ function drawElevTargetedSpacing() {
     // Auto placement (19.15): frames are obstacles; each placed number joins them.
     const _ce = elevations[currentElevIndex];
     _dimAutoOff = { elev: _ce ? _elevId(_ce) : null, m: {} };
+    _dimAutoCallout = { elev: _ce ? _elevId(_ce) : null, m: {} };
     const _stored = getElevDimOffsets();
     const _obst = elevFrames.filter(f => f && f.active).map(f => ({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.h, f }));
     const _lblCache = {};
     const _auto = (id, o) => {
         if (typeof _stored[id] === 'number' || isDimHidden(id)) return null;
+        if (_ce && _ce.dimCallout && _ce.dimCallout[id]) return null;   // the designer placed this number
         o.lbl = _dimLabelPx(layer, o.label, _lblCache);
         o.obstacles = _obst; o.wallW = elevResolvedWallW; o.wallH = elevResolvedWallH;
+        o.mode = _dimModeOf(id);
+        o.modeOwn = !!(_ce && _ce.dimMode && _ce.dimMode[id]);
         const r = _spacingAutoPlace(o);
-        if (!r) return null;
+        if (!r || r.defer) return r || null;
         _obst.push(r.rect);
+        if (r.line) _obst.push(Object.assign({ kind: 'line', id: id + ':moved' }, r.line));
+        (r.segs || []).forEach(q => _obst.push(Object.assign({ kind: 'line', id: id + ':lead' }, q)));
         _dimAutoOff.m[id] = r.off * unitFactor(elevUnit, 'in');
+        if (r.callout) {
+            // Relative to the line's midpoint, in inches (the shape getDimCallout returns).
+            const mx = o.type === 'h' ? (o.lo + o.hi) / 2 : o.base, my = o.type === 'h' ? o.base : (o.lo + o.hi) / 2;
+            const k = unitFactor(elevUnit, 'in');
+            _dimAutoCallout.m[id] = { x: (r.callout.x - mx) * k, y: (r.callout.y - my) * k };
+        }
         return r;
     };
+    // A number on a leader (20.90): only while the line itself has not been dragged.
+    const _callout = (id) => (typeof _stored[id] === 'number') ? null : getDimCallout(id);
+    // 20.90: every pair first. A line no longer moves to make room for its number, so all
+    // the spacing lines are known before any number is placed, and a leader can be routed
+    // around lines that are drawn after it.
+    const jobs = [];
     elevFrames.forEach(f1 => {
         if (!f1.active || !f1.dimTo) return;
         f1.dimTo.forEach(targetLetter => {
-            let f2 = elevFrames.find(tf => tf.letter === targetLetter && tf.active);
-            if(f2) {
-                let pairId = [f1.letter, f2.letter].sort().join('-');
-                if(!drawnPairs.has(pairId)) {
-                    let leftF = f1.x < f2.x ? f1 : f2; let rightF = f1.x < f2.x ? f2 : f1;
-                    if (rightF.x >= leftF.x + leftF.w) {
-                        let gapX = rightF.x - (leftF.x + leftF.w);
-                        let oTop = Math.max(leftF.y, rightF.y); let oBot = Math.min(leftF.y + leftF.h, rightF.y + rightF.h);
-                        let anchorY = oBot > oTop ? oTop + (oBot - oTop)/2 : (leftF.y + leftF.h/2 + rightF.y + rightF.h/2)/2;
-                        const hId = 'spacing-h-' + pairId;
-                        const hBand1 = { lo: leftF.y, hi: leftF.y + leftF.h }, hBand2 = { lo: rightF.y, hi: rightF.y + rightF.h };
-                        const hLbl = _spacingLabel(gapX);
-                        const hAuto = _auto(hId, { own: [leftF, rightF], type: 'h', lo: leftF.x + leftF.w, hi: rightF.x, base: anchorY, band1: hBand1, band2: hBand2, label: hLbl });
-                        const hOff = getDimOffset(hId);
-                        anchorY += hOff;
-                        createElevArchSpacing(leftF.x + leftF.w, anchorY, rightF.x, anchorY, 'h', layer, hLbl, hId, hOff, {
-                            band1: hBand1, band2: hBand2, autoSide: hAuto ? hAuto.side : 0,
-                        });
-                    }
-                    let botF = f1.y < f2.y ? f1 : f2; let topF = f1.y < f2.y ? f2 : f1;
-                    if (topF.y >= botF.y + botF.h) {
-                        let gapY = topF.y - (botF.y + botF.h);
-                        let oLeft = Math.max(botF.x, topF.x); let oRight = Math.min(botF.x + botF.w, topF.x + topF.w);
-                        let anchorX = oRight > oLeft ? oLeft + (oRight - oLeft)/2 : (botF.x + botF.w/2 + topF.x + topF.w/2)/2;
-                        const vId = 'spacing-v-' + pairId;
-                        const vBand1 = { lo: botF.x, hi: botF.x + botF.w }, vBand2 = { lo: topF.x, hi: topF.x + topF.w };
-                        const vLbl = _spacingLabel(gapY);
-                        const vAuto = _auto(vId, { own: [botF, topF], type: 'v', lo: botF.y + botF.h, hi: topF.y, base: anchorX, band1: vBand1, band2: vBand2, label: vLbl });
-                        const vOff = getDimOffset(vId);
-                        anchorX += vOff;
-                        createElevArchSpacing(anchorX, botF.y + botF.h, anchorX, topF.y, 'v', layer, vLbl, vId, vOff, { rotateLabel: 'auto',
-                            band1: vBand1, band2: vBand2, autoSide: vAuto ? vAuto.side : 0,
-                        });
-                    }
-                    drawnPairs.add(pairId);
-                }
+            const f2 = elevFrames.find(tf => tf.letter === targetLetter && tf.active);
+            if (!f2) return;
+            const pairId = [f1.letter, f2.letter].sort().join('-');
+            if (drawnPairs.has(pairId)) return;
+            drawnPairs.add(pairId);
+            const leftF = f1.x < f2.x ? f1 : f2, rightF = f1.x < f2.x ? f2 : f1;
+            if (rightF.x >= leftF.x + leftF.w && !_typGapSkips(rightF.x - (leftF.x + leftF.w))) {
+                const oTop = Math.max(leftF.y, rightF.y), oBot = Math.min(leftF.y + leftF.h, rightF.y + rightF.h);
+                const anchorY = oBot > oTop ? oTop + (oBot - oTop)/2 : (leftF.y + leftF.h/2 + rightF.y + rightF.h/2)/2;
+                jobs.push({ id: 'spacing-h-' + pairId, own: [leftF, rightF], type: 'h', lo: leftF.x + leftF.w, hi: rightF.x, base: anchorY,
+                    band1: { lo: leftF.y, hi: leftF.y + leftF.h }, band2: { lo: rightF.y, hi: rightF.y + rightF.h }, label: _spacingLabel(rightF.x - (leftF.x + leftF.w)) });
+            }
+            const botF = f1.y < f2.y ? f1 : f2, topF = f1.y < f2.y ? f2 : f1;
+            if (topF.y >= botF.y + botF.h && !_typGapSkips(topF.y - (botF.y + botF.h))) {
+                const oLeft = Math.max(botF.x, topF.x), oRight = Math.min(botF.x + botF.w, topF.x + topF.w);
+                const anchorX = oRight > oLeft ? oLeft + (oRight - oLeft)/2 : (botF.x + botF.w/2 + topF.x + topF.w/2)/2;
+                jobs.push({ id: 'spacing-v-' + pairId, own: [botF, topF], type: 'v', lo: botF.y + botF.h, hi: topF.y, base: anchorX,
+                    band1: { lo: botF.x, hi: botF.x + botF.w }, band2: { lo: topF.x, hi: topF.x + topF.w }, label: _spacingLabel(topF.y - (botF.y + botF.h)) });
             }
         });
     });
+    // Every line as an obstacle, where it will be drawn (a dragged line where it was dragged).
+    const _tickW = ((_dimEndStyle() === 'tick') ? DIM_TICK_LEN / 2 : 1) / (elevScale || 1);
+    jobs.forEach(j => {
+        if (isDimHidden(j.id)) return;
+        const P = j.base + (typeof _stored[j.id] === 'number' ? getDimOffset(j.id) : 0);
+        _obst.push(j.type === 'h' ? { x0: j.lo, x1: j.hi, y0: P - _tickW, y1: P + _tickW, kind: 'line', id: j.id }
+                                  : { x0: P - _tickW, x1: P + _tickW, y0: j.lo, y1: j.hi, kind: 'line', id: j.id });
+    });
+    // 20.99: dashed lines first. A leader can route round a moved line; a dashed line
+    // placed after a leader found its gutter taken and gave up.
+    const _placed = {};
+    jobs.filter(j => _dimModeOf(j.id) === 'dashed').forEach(j => { j.deferLeader = true; _placed[j.id] = _auto(j.id, j); j.deferLeader = false; });
+    jobs.forEach(j => { if (!(j.id in _placed) || (_placed[j.id] && _placed[j.id].defer)) _placed[j.id] = _auto(j.id, j); });
+    jobs.forEach(j => {
+        const auto = _placed[j.id];
+        const off = getDimOffset(j.id);
+        const opt = { band1: j.band1, band2: j.band2, autoSide: auto ? auto.side : 0, callout: _callout(j.id) };
+        if (j.type === 'h') {
+            const y = j.base + off;
+            createElevArchSpacing(j.lo, y, j.hi, y, 'h', layer, j.label, j.id, off, opt);
+        } else {
+            const x = j.base + off;
+            opt.rotateLabel = 'auto';
+            createElevArchSpacing(x, j.lo, x, j.hi, 'v', layer, j.label, j.id, off, opt);
+        }
+    });
     _syncMagnetBtn();
+    try { _syncDimModeRow(); } catch (e) {}
 }
 
 // Draw per-frame architectural distance dimensions. Each frame stores its own
@@ -63384,9 +65494,10 @@ function createElevArchSpacing(x1, y1, x2, y2, type, container, label, dimId, of
                 const frameEnd = edgeY * elevScale;
                 const lo = (bottom < frameEnd) ? bottom - ov : frameEnd;
                 const hi = (bottom < frameEnd) ? frameEnd : bottom + ov;
-                container.appendChild(_mkDashLine('v',
-                    `position:absolute; left:${xv*elevScale}px; bottom:${lo}px; height:${(hi-lo)}px; pointer-events:none;`,
-                    'dim-leader'));
+                // 20.90: broken where it crosses a frame, so it never runs over art.
+                _dimClearRuns('v', xv * elevScale, lo, hi).forEach(([r0, r1]) => container.appendChild(_mkDashLine('v',
+                    `position:absolute; left:${xv*elevScale}px; bottom:${r0}px; height:${(r1-r0)}px; pointer-events:none;`,
+                    'dim-leader')));
             });
             // Leaders all run down to the frames: number above. All up: number below.
             if (_up && !_dn) dim.setAttribute('data-lift-force', '1');
@@ -63399,6 +65510,7 @@ function createElevArchSpacing(x1, y1, x2, y2, type, container, label, dimId, of
         // the 1px floor border, so they sit flush on the floor.
         if (Math.min(y1, y2) < 0.001) { bottom = -1; height += 1; }
         if (bandOpt.rotateLabel === 'auto') bandOpt.rotateLabel = _dimRotateFits(container, label, height);
+        if (bandOpt.callout) bandOpt.rotateLabel = false;   // a number on a leader reads upright (20.90)
         // A flipped number stands upright so it can lift to the side asked for (19.80).
         if (bandOpt.rotateLabel && dimId && Math.abs(getDimLiftSide(dimId)) === 2) bandOpt.rotateLabel = false;
         dim.style.cssText = `height:${height}px; width:1.2px; left:${left}px; bottom:${bottom}px;`;
@@ -63429,15 +65541,16 @@ function createElevArchSpacing(x1, y1, x2, y2, type, container, label, dimId, of
                 const frameEnd = edgeX * elevScale;
                 const lo = (left < frameEnd) ? left - ov : frameEnd;
                 const hi = (left < frameEnd) ? frameEnd : left + ov;
-                container.appendChild(_mkDashLine('h',
-                    `position:absolute; bottom:${yv*elevScale}px; left:${lo}px; width:${(hi-lo)}px; pointer-events:none;`,
-                    'dim-leader'));
+                _dimClearRuns('h', yv * elevScale, lo, hi).forEach(([r0, r1]) => container.appendChild(_mkDashLine('h',
+                    `position:absolute; bottom:${yv*elevScale}px; left:${r0}px; width:${(r1-r0)}px; pointer-events:none;`,
+                    'dim-leader')));
             });
             if (_rt && !_lf) dim.setAttribute('data-lift-force', '1');
             else if (_lf && !_rt) dim.setAttribute('data-lift-force', '-1');
         }
     }
     if (bandOpt.autoSide === 1 || bandOpt.autoSide === -1) dim.setAttribute('data-lift-auto', String(bandOpt.autoSide));
+    if (bandOpt.callout) dim.setAttribute('data-callout', bandOpt.callout.stored ? 'stored' : 'auto');
     // Unified 4-way controls (arrows around the number + select + ×). The
     // line's pixel span sets the clamp so the number can't slide past the ends.
     if (dimId) {
@@ -63455,16 +65568,103 @@ function createElevArchSpacing(x1, y1, x2, y2, type, container, label, dimId, of
             setLineOff: (v) => setDimOffset(dimId, snapDimOffset(v, dimId).value),
             getLiftSide: () => getDimLiftSide(dimId),
             setLiftSide: (s) => setDimLiftSide(dimId, s),
+            getCallout: () => getDimCallout(dimId),
+            setCallout: (v) => setDimCallout(dimId, v),
             onDelete: () => hideDim(dimId),
+            // 20.99: Leader / Dashed, only where it changes something (a number off its line).
+            mode: (dimId.indexOf('spacing-') === 0 && (bandOpt.callout || Math.abs(offsetAmt) > 0.01 || _dimModeOf(dimId) === 'dashed')) ? {
+                get: () => bandOpt.callout ? 'leader' : 'dashed',   // what is drawn
+                set: (m) => { setDimMode(dimId, m); if (typeof pushHistory === 'function') pushHistory(); drawElevAll(); }
+            } : null,
             spanPx,
             // 20.87: double-click a gap's number to type it.
             onDoubleTap: _dimTypeTarget(dimId) ? () => _dimTypeOpen(dimId, dim.querySelector('.arch-label-new')) : undefined,
-            tapHint: _dimTypeTarget(dimId) ? 'Double-click to type a new size' : '',
+            tapHint: _dimTypeTarget(dimId) ? 'Double-click to type a size' : '',
         });
     }
     container.appendChild(dim);
+    // A number on a leader (20.90) is placed here; anything else lifts as before.
+    if (bandOpt.callout) _dimDrawCallout(dim, type, container, x1, y1, x2, y2, bandOpt.callout, label);
     // After append — measuring the number needs it in the document.
-    _autoLiftDimLabel(dim, type);
+    else _autoLiftDimLabel(dim, type);
+}
+
+// ── A LINE NEVER RUNS OVER ART (20.90) ──────────────────────────────────────
+// Extension lines and leaders run from a frame edge to wherever the line or number was
+// put, and dragged past another frame they struck straight through it (Revit stops a
+// witness line short of what it crosses). The pieces of a run that are NOT over a frame,
+// in px: dir 'v' is a line at x = at from bottom lo to hi, 'h' a line at y = at from left
+// lo to hi (y up, as `bottom`). A frame whose edge the line sits ON does not cut it, so
+// an extension line still reaches its own frame.
+const DIM_RUN_GAP_PX = 2;
+const DIM_DASHED_CLEAR_PX = 16;   // a dashed line's clearance past the pieces (20.99)      // clearance a broken line keeps from the frame it crosses
+function _dimClearRuns(dir, at, lo, hi) {
+    const S = elevScale || 1, e = 0.5;
+    const cuts = [];
+    (elevFrames || []).forEach(f => {
+        if (!f || !f.active) return;
+        const x0 = f.x * S, x1 = (f.x + f.w) * S, y0 = f.y * S, y1 = (f.y + f.h) * S;
+        if (dir === 'v') { if (at > x0 + e && at < x1 - e) cuts.push([y0 - DIM_RUN_GAP_PX, y1 + DIM_RUN_GAP_PX]); }
+        else if (at > y0 + e && at < y1 - e) cuts.push([x0 - DIM_RUN_GAP_PX, x1 + DIM_RUN_GAP_PX]);
+    });
+    cuts.sort((p, q) => p[0] - q[0]);
+    const out = [];
+    let cur = lo;
+    cuts.forEach(([c0, c1]) => {
+        if (c1 <= cur || c0 >= hi) return;
+        if (c0 > cur) out.push([cur, c0]);
+        cur = Math.max(cur, c1);
+    });
+    if (cur < hi) out.push([cur, hi]);
+    return out.filter(([r0, r1]) => r1 - r0 >= 2);
+}
+// ── A NUMBER ON A LEADER (20.90) ────────────────────────────────────────────
+// The line stays in its gap; the number sits at callout {x, y} (its centre, relative to
+// the line's midpoint, elevUnit) and a solid hairline leader runs from the midpoint across
+// the line through the gap, turning once if the number is off to the side. Leader pieces
+// over a frame are left out (_dimClearRuns). They carry data-svg-pen so every export
+// draws them at the dimension pen's weight.
+function _dimDrawCallout(dim, type, container, x1, y1, x2, y2, c, label) {
+    const lbl = dim.querySelector('.arch-label-new');
+    if (!lbl) return;
+    const S = elevScale || 1;
+    const H = type === 'h';
+    const mx = H ? (x1 + x2) / 2 : x1, my = H ? y1 : (y1 + y2) / 2;
+    const cx = (mx + c.x) * S, cy = (my + c.y) * S;          // px, y up
+    const dl = parseFloat(dim.style.left) || 0, db = parseFloat(dim.style.bottom) || 0;
+    dim.querySelectorAll('.dim-line-segment, .dim-line-segment-v').forEach(s => { s.style.flex = '1 1 50%'; });
+    lbl.classList.remove('arch-label-rot');
+    lbl.setAttribute('data-callout-lbl', '1');
+    lbl.style.position = 'absolute';
+    lbl.style.left = (cx - dl) + 'px'; lbl.style.bottom = (cy - db) + 'px';
+    lbl.style.top = 'auto'; lbl.style.right = 'auto'; lbl.style.margin = '0';
+    lbl.style.transform = 'translate(-50%, 50%)';
+    let w = lbl.offsetWidth, h = lbl.offsetHeight;
+    if (!(w > 0) || !(h > 0)) { const m = _dimLabelPx(container, label); w = m.w; h = m.h; }
+    const la = H ? w : h, lp = H ? h : w;
+    const am = (H ? mx : my) * S, P0 = (H ? my : mx) * S, na = H ? cx : cy, np = H ? cy : cx;
+    const segs = [];   // [axis 'a'|'p', at, lo, hi]
+    if (Math.abs(na - am) <= la / 2) {
+        const pEnd = np - (Math.sign(np - P0) || 1) * lp / 2;
+        segs.push(['p', am, Math.min(P0, pEnd), Math.max(P0, pEnd)]);
+    } else {
+        const aEnd = na - Math.sign(na - am) * la / 2;
+        segs.push(['p', am, Math.min(P0, np), Math.max(P0, np)]);
+        segs.push(['a', np, Math.min(am, aEnd), Math.max(am, aEnd)]);
+    }
+    segs.forEach(([ax, at, lo, hi]) => {
+        // Across a horizontal line is up the page ('v'); across a vertical one is along it.
+        const dir = (ax === 'p') === H ? 'v' : 'h';
+        _dimClearRuns(dir, at, lo, hi).forEach(([r0, r1]) => {
+            const d = document.createElement('div');
+            d.className = 'dim-callout dim-callout-' + dir;
+            d.setAttribute('data-svg-pen', 'line');
+            d.style.cssText = dir === 'v'
+                ? 'position:absolute; left:' + at.toFixed(2) + 'px; bottom:' + r0.toFixed(2) + 'px; height:' + (r1 - r0).toFixed(2) + 'px; pointer-events:none;'
+                : 'position:absolute; bottom:' + at.toFixed(2) + 'px; left:' + r0.toFixed(2) + 'px; width:' + (r1 - r0).toFixed(2) + 'px; pointer-events:none;';
+            container.appendChild(d);
+        });
+    });
 }
 
 // ── UNIFIED DIMENSION CONTROLS ──────────────────────────────────────────────
@@ -63512,6 +65712,7 @@ function _dimLabelLift() {
 function _autoLiftDimLabel(dim, type) {
     const lbl = dim && dim.querySelector('.arch-label-new');
     if (!lbl) return false;
+    if (dim.getAttribute('data-callout')) return false;   // placed on its leader (20.90)
     // Already rotated and out of flow (the vertical wall dims). Its offsetHeight is
     // the UNROTATED height, so the measurement below would compare the wrong extent
     // against the span — and there is nothing to fix anyway: rotated text is already
@@ -63618,6 +65819,10 @@ function buildDimControls(opts) {
     // The side a lifted number is pinned to (18.58; see _autoLiftDimLabel). Optional:
     // a dim type that does not store one keeps the old offset-sign rule.
     const getLiftSide = opts.getLiftSide || null, setLiftSide = opts.setLiftSide || null;
+    // A number on a leader (20.90): every arrow moves the NUMBER (left/right across, up/down
+    // up), and the leader follows. The line stays where it measures.
+    const getCallout = opts.getCallout || null, setCallout = opts.setCallout || null;
+    const isCallout = () => !!(getCallout && setCallout && dim.getAttribute('data-callout'));
     if (getLiftSide) { const ps = getLiftSide(); if (ps === 1 || ps === -1 || ps === 2 || ps === -2) dim.setAttribute('data-lift-pin', String(ps)); }
     const sel = isSelected();
     if (sel && onDelete) _selDimDelete = { id: id, fn: onDelete };
@@ -63683,8 +65888,8 @@ function buildDimControls(opts) {
         dim.style.outlineOffset = '2px';
         lblEl.style.boxShadow = '0 0 0 2px var(--selected)';
     }
-    lblEl.title = 'Tap to select this dimension, then Delete (or the x at the end of the line)'
-        + (opts.tapHint ? '. ' + opts.tapHint : '');
+    // 20.90: short, so it does not cover the numbers beside it.
+    lblEl.title = 'Click to select' + (opts.tapHint ? '. ' + opts.tapHint : '');
 
     // Click number to select. A second press on the same number within
     // DIM_DOUBLE_TAP_MS is a double-click: counted here by hand because the first
@@ -63738,6 +65943,7 @@ function buildDimControls(opts) {
             const startX = e.clientX, startY = e.clientY;
             const startLabel = getLabelOff();
             const startLine = getLineOff();
+            const startCall = isCallout() ? getCallout() : null;
             // Moving the LINE of a lifted number: keep the number on the side it is on
             // now, for this drag and after it, so it never jumps across onto a frame.
             if (!isNumberAxis && setLiftSide) {
@@ -63750,7 +65956,10 @@ function buildDimControls(opts) {
             const onMove = (mv) => {
                 const dxIn = (mv.clientX - startX) / elevScale;
                 const dyIn = (mv.clientY - startY) / elevScale;
-                if (isNumberAxis) {
+                if (startCall) {
+                    const horiz = (dir === 'left' || dir === 'right');
+                    setCallout({ x: startCall.x + (horiz ? dxIn : 0), y: startCall.y - (horiz ? 0 : dyIn) });
+                } else if (isNumberAxis) {
                     // move the number along the line
                     let v;
                     if (type === 'h') v = startLabel + dxIn;       // L/R
@@ -63794,6 +66003,24 @@ function buildDimControls(opts) {
         dim.appendChild(arrowHost);
     }
     ['left','right','up','down'].forEach(d => arrowHost.appendChild(makeArrow(d)));
+    // LEADER / DASHED (20.99), under the selected number: this one only.
+    if (sel && opts.mode) {
+        const pill = document.createElement('div');
+        pill.className = 'dim-mode-pill';
+        pill.setAttribute('data-export-skip', '1'); pill.setAttribute('data-html2canvas-ignore', 'true');
+        const cur = opts.mode.get();
+        [['leader', 'Leader', 'The line stays in the gap; the number goes out on a thin leader'],
+         ['dashed', 'Dashed', 'The line moves out past the pieces, with dashed lines back to them']].forEach(([m, txt, tip]) => {
+            const b = document.createElement('button'); b.type = 'button';
+            b.textContent = txt; b.title = tip + ' (this number only)';
+            b.setAttribute('data-dim-mode-pick', m);
+            if (m === cur) b.classList.add('active');
+            b.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); });
+            b.addEventListener('click', (e) => { e.stopPropagation(); if (m !== opts.mode.get()) opts.mode.set(m); });
+            pill.appendChild(b);
+        });
+        arrowHost.appendChild(pill);
+    }
 
     // Fat transparent hit-strip so the whole (thin) line is clickable to
     // select — like the custom drawn lines. Sits behind the number/arrows.
@@ -63817,6 +66044,14 @@ function buildDimControls(opts) {
     // goes from one side to the other. Stored as +-2 (see setDimLiftSide). F does the same.
     if (sel && setLiftSide) {
         const flip = () => {
+            // A number on a leader mirrors across its line (20.90).
+            if (isCallout()) {
+                const c = getCallout();
+                if (c) setCallout(type === 'h' ? { x: c.x, y: -c.y } : { x: -c.x, y: c.y });
+                if (typeof pushHistory === 'function') pushHistory();
+                drawElevAll();
+                return;
+            }
             const sd = lblEl.getAttribute('data-lift-side');
             const cur = sd ? ((sd === 'above' || sd === 'right') ? 1 : -1) : 0;
             const was = getLiftSide ? (getLiftSide() || 0) : 0;
@@ -64576,12 +66811,14 @@ function _elevPenWeight(el) {
     try {
         const pen = el.getAttribute && el.getAttribute('data-svg-pen');
         if (pen === 'tick') return _dimTickWeight();
-        if (pen === 'line') return _dimLineWeight();
         const cl = el.classList;
+        // A leader is drawn at half the dimension pen (20.90), as the screen draws it.
+        if (cl && cl.contains('dim-callout')) return _dimLineWeight() * 0.5;
+        if (pen === 'line') return _dimLineWeight();
         if (!cl) return 0;
         if (cl.contains('dim-tick')) return _dimTickWeight();
         if (cl.contains('dim-line-segment') || cl.contains('dim-line-segment-v') ||
-            cl.contains('dim-leader') || cl.contains('hang-guide') || cl.contains('center-guide')) return _dimLineWeight();
+            cl.contains('dim-leader') || cl.contains('dim-callout') || cl.contains('hang-guide') || cl.contains('center-guide')) return _dimLineWeight();
     } catch (e) {}
     return 0;
 }
@@ -65729,6 +67966,13 @@ async function exportElevSVG(opts) {
 // one undo entry. Failures come back as `{ error }`, never a modal: nobody is watching.
 const FRAME_API_VERSION = 2;
 function _apiErr(msg) { return { error: msg }; }
+// 21.18: AN OPTION THE CALL DOES NOT TAKE IS AN ERROR, NOT SILENCE. addItem({ product: 'Wallcovering (EGD)' })
+// quietly made Framed Art (the key is `category`), so a scripted deck put every EGD and WF on as
+// framed art and nothing said so. Returns the error to send back, or null when every key is known.
+function _apiUnknownKeys(call, opts, known) {
+    const bad = Object.keys(opts || {}).filter(k => known.indexOf(k) < 0);
+    return bad.length ? _apiErr(call + ' does not take ' + bad.join(', ') + '; it takes ' + known.join(', ')) : null;
+}
 function _apiAfterEdit() {
     try { if (typeof scheduleAutosave === 'function') scheduleAutosave(); } catch (e) {}
     try { if (currentView === 'deck' && typeof _dsRefresh === 'function') _dsRefresh(); } catch (e) {}
@@ -65821,6 +68065,7 @@ const FRAME_API = {
     // ── Writing ──
     // A new code: { category: 'framed'|'canvas'|'egd'|'wf'|<project category>, set: 'n1'..'n4'
     // or a salon preset key, hang: true for its own wall, location, widthIn, heightIn }.
+    // 21.18: `product` may stand in for category when it names a type's product; any other key is an error.
     // 20.30: level (plan index) and zone (the pattern's {zone}) mint a code in the project's pattern.
     // 20.48: Art on hold. unplacedArt() lists it; placeArt puts an entry on a piece (its own
     // art goes to the list); moveArt moves art piece to piece ('swap' or 'bump'); deletePlacement
@@ -65836,7 +68081,17 @@ const FRAME_API = {
         return _codesSwapPlacements(String(a), String(b)) ? { ok: true, a: String(b), b: String(a) } : _apiErr('swap failed');
     },
     addItem(opts) {
-        opts = opts || {};
+        opts = Object.assign({}, opts || {});
+        // `product` is what a caller reaches for first: take it when it names a type's product
+        // (Wallcovering (EGD) -> egd), and never alongside a category that says otherwise.
+        if (opts.product != null) {
+            const t = ART_CATEGORY_TYPES.find(c => c.product && c.product.toLowerCase() === String(opts.product).toLowerCase());
+            if (!t) return _apiErr('no product ' + opts.product + '; use category: ' + ART_CATEGORY_TYPES.filter(c => c.key).map(c => c.key + ' (' + c.product + ')').join(', '));
+            if (opts.category != null && opts.category !== t.key) return _apiErr('product ' + opts.product + ' and category ' + opts.category + ' disagree');
+            opts.category = t.key; delete opts.product;
+        }
+        const _bad = _apiUnknownKeys('addItem', opts, ['category', 'set', 'hang', 'location', 'widthIn', 'heightIn', 'level', 'zone']);
+        if (_bad) return _bad;
         const cat = opts.category != null ? opts.category : 'framed';
         if (cat && !_artCats().some(c => c && c.key === cat) && !ART_CATEGORY_TYPES.some(c => c.key === cat)) return _apiErr('no category ' + cat);
         const set = opts.set || 'n1';
@@ -65863,6 +68118,8 @@ const FRAME_API = {
     setItem(id, fields) {
         const r = _apiRow(id); if (!r) return _apiErr('no item ' + id);
         fields = fields || {};
+        const _bad = _apiUnknownKeys('setItem', fields, ['location', 'artist', 'title', 'widthIn', 'heightIn']);
+        if (_bad) return _bad;
         const kIn = unitFactor('in', dashUnit);
         if (fields.location != null) r.location = String(fields.location);
         if (fields.artist != null) r.artist = String(fields.artist);
@@ -68791,8 +71048,7 @@ function addBrandItem(itemId, qty, location, quiet) {
     if (Object.keys(p).length) setRowPrice(r.id, p, true);
     if (!quiet) {
         if (typeof renderDashTable === 'function') renderDashTable();
-        if (typeof populateDashPushSelector === 'function') populateDashPushSelector();
-        pushHistory();
+            pushHistory();
         if (typeof scheduleAutosave === 'function') scheduleAutosave();
     }
     return r.id;

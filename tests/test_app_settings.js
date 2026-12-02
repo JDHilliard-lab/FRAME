@@ -30,10 +30,10 @@ const path = require('path');
         if (modal()) throw new Error('Done did not close it');
       });
     });
-    __check('Settings has Units, Frame effects and Elevations, one tab lit', () => {
+    __check('Settings has Units, Frame effects, Elevations and Display (20.91), one tab lit', () => {
       openAppSettings('units');
       const keys = Array.from(modal().querySelectorAll('[data-settings-tab]')).map(b => b.getAttribute('data-settings-tab'));
-      if (keys.join() !== 'units,fx,elev') throw new Error(keys.join());
+      if (keys.join() !== 'units,fx,elev,display') throw new Error(keys.join());
       if (!tabIs('units')) throw new Error('units not lit');
       modal().querySelector('[data-settings-tab="fx"]').onclick();
       if (!tabIs('fx') || !modal().querySelector('input[data-fx="outer"]')) throw new Error('Frame effects tab has no sliders');
@@ -57,12 +57,15 @@ const path = require('path');
       if (!modal() || !tabIs('fx')) throw new Error('Deck Studio button did not land on Frame effects');
       modal().remove();
     });
-    __check('Elevations hands off to the drafting window, closing Settings first', () => {
+    // 21.24 (intended change): Elevations used to be a button to a second window ("there is a
+    // button that goes to elevations then another button says elevation", Jordan). The tab IS
+    // the drafting controls now.
+    __check('Elevations shows the drafting controls in Settings, with no second window', () => {
       openAppSettings('elev');
-      modal().querySelector('#appSettingsElevBtn').click();
-      if (modal()) throw new Error('Settings is still open under the elevation window');
-      if (document.getElementById('precisionModal').style.display !== 'flex') throw new Error('elevation settings did not open');
-      document.getElementById('precisionModal').style.display = 'none';
+      if (modal().querySelector('#appSettingsElevBtn')) throw new Error('the hand-off button is back');
+      if (!modal().querySelector('#appSettingsBody .es-grid #hangHeight')) throw new Error('the controls are not on the tab');
+      if (document.getElementById('precisionModal').style.display === 'flex') throw new Error('the old window opened as well');
+      modal().remove();
     });
     __check('Escape closes Settings like every dialog', () => {
       openAppSettings();
