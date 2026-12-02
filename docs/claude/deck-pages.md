@@ -854,6 +854,19 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   **Apply to page N** for `_dsCurrentEditablePage()` (main button when the page is empty) beside Add to deck, through
   `_dsApplyTemplateToCurrentPage`, then `_dsTab('pages')`. `_dsRenderCenter` REDRAWS an open side-panel preview
   (`_dsCenterPreviewItem`) instead of wiping it; whatever ends a preview clears that variable first.
+- **LAYOUT-PAGE HANDLES SIT ON TOP; LOCKED BOXES LET THE POINTER THROUGH (21.33).** Elements draw at
+  `100 + z` and the group box at 9000, so `_mbDot` (arrow ends, elbow anchors) is 9500; below 100 an overlapping
+  text box covers it. A locked element gets `pointer-events:none` in `renderMoodboardCanvas` (a mousedown that
+  only swallows the event leaves the box blocking what is under it). `#dsToolbar` has `min-height:45px`
+  (border-box: 7 + 30 + 7 + 1) so showing the text buttons does not move the page.
+- **A FRAME PICK REBUILDS THE PAGE ON SCREEN (21.32).** `loadDashFromCustomLibrary` (the one library apply path) calls
+  `_dsAfterFrameApply()` after `syncDashAndCalculate`; with Deck Studio open it hands the current page to `_dsRebuildNow(desc)`,
+  the same build-now / freeform-thumbnail split a drop uses. Any new art or frame edit made from a deck page goes through
+  `_dsRebuildNow`, or a built spec page keeps its old render until the preview button.
+  **A page descriptor holds the row OBJECT, and `syncDashAndCalculate` REPLACES it** (`dashProjectData[i] = _assembledRow`).
+  So `_dsAfterFrameApply` re-reads `_deckPageList()` (keeping the page by key) before building, and anything captured
+  at render time (a hotspot button) finds its piece by `id` at click time, never `_pieceRowIndex(capturedRow)`.
+  Before 21.34 every pick after the first rebuilt the page with the first pick's frame.
 - **A DROP SHOWS AT ONCE AND BUILDS AT ONCE (21.31).** `_dsPlaceArtFile` puts the dropped file in the opening
   (`_dsArtInstant`: art rect less moulding + mat in the row's inches) before processing, then calls `_dsBuildPage(true)`
   on a 0 ms timer, not `_dsQueuePreview`'s 700 ms (that gathers panel edits). The next centre redraw removes it.
