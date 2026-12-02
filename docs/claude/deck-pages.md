@@ -74,7 +74,9 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   (`TOC_PLACEHOLDER_RE`, never "came from a template") and go to Preflight. The RAIL counts
   printed pages too (`_dsPrintedStarts` / `_dsPrintedLabel` / `_dsIndexForPrinted`), and a
   typed move number is a printed number. OVERFLOW (18.76) is a REAL layout page
-  (`_tocPartOf`, id `<id>~2`, anchored after the first, not movable) created/removed by
+  (`_tocPartOf`, id `<id>~2`, anchored after the first, not movable; 21.30: the pin resolver puts
+  a part straight after its parent and other pins after the WHOLE block, and `_tocDropPart` re-anchors
+  pages and `pagePlace` entries that followed the part, or they went to the end) created/removed by
   `_tocSyncPage`; a structural change makes `_deckPageList` rebuild ONCE
   (`_tocSyncAll._rebuilding`). `_tocLayout` returns `parts`; type never shrinks, nothing is
   dropped; grid unless it takes more pages than flow. Section titles link (divider, or
@@ -144,9 +146,9 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   Panel: layout-guides grid is a `<details>`, closed by default. No explanatory paragraphs
   under controls: use `_dsHelpDot` (`secLbl(txt, help)`, `slider(..., help)`); a test
   counts `createElement('p')` in that function. ONE jump to the wall, through
-  `_dsJumpToElevation` (records the return trip). Presentation layout sits above Page
-  appearance: appearance is BUILT first (branches return early) and moved by
-  `_dsMoveAppearanceAfter`, never rebuilt.
+  `_dsJumpToElevation` (records the return trip). On a breaker page Page appearance comes
+  LAST (21.29), after the switch, its Layout and measurements: it is BUILT first (branches
+  return early) and moved by `_dsMoveAppearanceToEnd`, never rebuilt.
 - **THE DECK'S SPEC LAYOUT IS ON THE PROJECT TAB (21.01, `_dsSwitchDeckMode`, `DS_DECK_MODES`, `_dsDeckModeInto`,
   `_dsDeckModeLine`).** Per piece / Group A/B/C / Install guide sits under Presentation type (`_dsRenderPresetBar`);
   a page's panel shows one line with Change (jumps to the Project tab). Never put the mode buttons back on the page
@@ -852,6 +854,9 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
   **Apply to page N** for `_dsCurrentEditablePage()` (main button when the page is empty) beside Add to deck, through
   `_dsApplyTemplateToCurrentPage`, then `_dsTab('pages')`. `_dsRenderCenter` REDRAWS an open side-panel preview
   (`_dsCenterPreviewItem`) instead of wiping it; whatever ends a preview clears that variable first.
+- **A DROP SHOWS AT ONCE AND BUILDS AT ONCE (21.31).** `_dsPlaceArtFile` puts the dropped file in the opening
+  (`_dsArtInstant`: art rect less moulding + mat in the row's inches) before processing, then calls `_dsBuildPage(true)`
+  on a 0 ms timer, not `_dsQueuePreview`'s 700 ms (that gathers panel edits). The next centre redraw removes it.
 - **AN EDIT ON A BUILT SPEC PAGE QUEUES `_dsQueuePreview`, NEVER ONLY THE THUMBNAIL (21.26).** The centre shows
   `_dsBuilt[key]` until rebuilt; `_dsPriorityRerender` alone leaves it stale (yellow button). `_dsPlaceArtFile` (drop and
   Add/Replace image) queues the build like `_igPanelRedraw`; `_dsBuildPage` recaptures, then rerenders the thumb itself.
