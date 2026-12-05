@@ -765,3 +765,22 @@ Same format as `CLAUDE.md`: the rule, the names, the trap, one clause of why. Ad
 - **`pushUpdatesToElevations` WRITES, IT DOES NOT DRAW (21.36).** A frame pick made while the Walls view is showing (the readout's
   Change frame, or a deck wall edit) must call `drawElevAll()`; `loadDashFromCustomLibrary` does it through
   `_elevAfterFrameApply()`, gated on `#view-elevation.active` and never the off-screen capture portal.
+- **FILL FROM FOLDER (21.41, `_ff*`, dock `#ffBtn`).** Shuffle fills every EMPTY frame (Every wall or This wall) from a
+  session pool of picked files, one roll = one `pushHistory`. A piece it filled carries `row.folderArt` = the file base it
+  got; `_ffOwns(row)` (folderArt === artworkFile) is what a re-roll may replace, so a dropped picture or Keep (deletes
+  folderArt) takes it out of the tool's hands with no extra flag. `folderArt` survives Items edits only because the assembled
+  row carries unknown keys: keep that loop. Sizes come from file headers (`_ffDimsFromBytes`, EXIF 5-8 swaps); only used
+  pictures are decoded, through `processArtworkFile` with `opts.onFail` (no modal per bad file). `_ffPlan` is pure
+  (seeded rng in the test). Skips wallcovering, window film, sourced objects and mockup slots. Pool and decode cache are
+  session-only; only the pictures on the walls reach the project.
+- **SWAP AND REMOVE ARTWORK (21.43).** A single-frame drag released over another art frame on the same layer
+  (`_elevSwapTargetFor`, from `document.elementsFromPoint`) puts the dragged frame back and runs `swapElevArtwork`: a
+  TWO-WAY trade of `_elevSwapFields()` (ART_CARRY_FIELDS + artType + folder marks) between the ROWS, then
+  `pushUpdatesToElevations` both. A function, not a const, because ART_CARRY_FIELDS is declared later (TDZ). The frame
+  list's row drag stays a list reorder (`moveElevArtwork`). Feedback: `.art-swap-target` uses `--selected`, never
+  `--accent` (near-white in dark mode: invisible on the wall). `_elevRemoveArt` (readout `rmart`, panel Remove selected)
+  sends a placed picture to Art on hold, an unkept shuffled one nowhere. Fill from folder: Keep sets `folderKept`;
+  `_ffOwns` = may Shuffle, `_ffFromFolder` = may Clear; Clear follows the panel's scope.
+- **OPTION-DRAG CARRIES THE PICTURE (21.44, `_picMode` in `makeElevDraggable`).** Alt at mousedown on an art frame that
+  holds a picture (`_elevPicDragOk`): no frame moves, `#elevPicGhost` follows, release over a frame runs `swapElevArtwork`;
+  released elsewhere it changes nothing and pushes no history. A locked wallcovering still takes Alt to be picked.

@@ -6,7 +6,7 @@
 // Update APP_VERSION on each release. APP_BUILD is derived from the URL (see
 // below) — the version pill turns orange on the dev site to make it obvious at a
 // glance which build you are looking at.
-const APP_VERSION = '21.38';
+const APP_VERSION = '21.45';
 // Tape measure state (20.87). Up here because _elevLoadWall and the wall listeners, far above
 // the tool's own code, read it, and a let read before its declaration throws.
 let tapeToolActive = false;
@@ -1661,31 +1661,7 @@ const svgUnlock = `<svg class="svg-icon" viewBox="0 0 24 24"><rect x="5" y="11" 
 const svgEye = `<svg class="svg-icon" viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const svgEyeOff = `<svg class="svg-icon" viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a19.6 19.6 0 0 1 4.22-5.44M9.9 4.24A9.13 9.13 0 0 1 12 4c7 0 11 8 11 8a19.5 19.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>`;
 
-// Short, square-proportioned arrows for the EDGE GAP toggles. Each is a
-// stubby arrow with a clearly visible head and a short shaft — no long
-// tails like the Unicode ↑↓←→ characters. 24x24 viewBox so they sit at
-// the same visual weight as the other icon-btn SVGs in the icon row.
-//
-// Geometry: shaft from center (12,12) out to a tip near the edge, with
-// two diagonal lines forming the chevron head. Head spans ~6px wide
-// for a balanced, "square-ish" look.
-const svgArrowUp    = `<svg class="svg-icon" viewBox="0 0 24 24"><path d="M12 18V8M8 12l4-4 4 4"/></svg>`;
-const svgArrowDown  = `<svg class="svg-icon" viewBox="0 0 24 24"><path d="M12 6v10M8 12l4 4 4-4"/></svg>`;
-const svgArrowLeft  = `<svg class="svg-icon" viewBox="0 0 24 24"><path d="M18 12H8M12 8l-4 4 4 4"/></svg>`;
-const svgArrowRight = `<svg class="svg-icon" viewBox="0 0 24 24"><path d="M6 12h10M12 8l4 4-4 4"/></svg>`;
 
-// Edge-gap collapsed icon: a central rectangle (the frame) with four short
-// arrows pointing outward to suggest "distance to wall edges in all 4
-// directions." Compact, distinct from the individual direction icons.
-const svgEdgeGap = `<svg class="svg-icon" viewBox="0 0 24 24"><rect x="9" y="9" width="6" height="6" fill="none"/><path d="M12 7V3M12 21v-4M7 12H3M21 12h-4"/></svg>`;
-
-// Per-frame quick-alignment icons.
-// svgSnapHang: frame outline with a horizontal line through its middle —
-//   suggests "snap this frame's center to a horizontal reference line."
-// svgSnapWallCenter: frame outline with a vertical line through its middle —
-//   suggests "snap this frame's center to a vertical wall-center reference."
-const svgSnapHang = `<svg class="svg-icon" viewBox="0 0 24 24"><rect x="6" y="7" width="12" height="10" rx="1"/><path d="M3 12h18" stroke-dasharray="2 2"/></svg>`;
-const svgSnapWallCenter = `<svg class="svg-icon" viewBox="0 0 24 24"><rect x="7" y="6" width="10" height="12" rx="1"/><path d="M12 3v18" stroke-dasharray="2 2"/></svg>`;
 
 // ─── Sidebar icon set ────────────────────────────────────────────────────
 // Used by the elevation sidebar's section headers and inline button icons.
@@ -6613,14 +6589,6 @@ function anyGroupDimExists() {
     return !!(ce && Array.isArray(ce.groupDims) && ce.groupDims.length > 0);
 }
 
-// Does any frame in the current elevation have an edge-gap toggle enabled?
-function anyEdgeGapActive() {
-    return elevFrames.some(f => {
-        const dt = f.distToggles;
-        return dt && (dt.ceiling || dt.floor || dt.left || dt.right);
-    });
-}
-
 // A guide that has nothing on this wall to show is faded (18.54). Faded alone read as
 // "broken" or "off", so the tooltip now says WHY and how to make one, and the tile is
 // marked aria-disabled. The base tooltip is kept on the element so it is never stacked.
@@ -6633,7 +6601,6 @@ function _lgAvail(btn, exists, how) {
 }
 // Sync the two Layout Guides toggle buttons' blue (active) state:
 //   - Group Box button: blue when a group dim exists AND it's visible
-//   - Edge Gap button: blue when any edge gap is active AND visible
 // Called after drawElevAll and after creating/removing group dims or edge gaps.
 function syncLayoutGuideButtonStates() {
     try { setTimeout(() => { try { _elevGuidesMasterSync(); } catch (e) {} }, 0); } catch (e) {}
@@ -6642,12 +6609,6 @@ function syncLayoutGuideButtonStates() {
         const exists = anyGroupDimExists();
         gbBtn.classList.toggle('active', exists && dimVisibility.groupBox);
         _lgAvail(gbBtn, exists, 'select two or more frames and press the group dimension button in Add & Arrange (Art tab).');
-    }
-    const egBtn = document.getElementById('edgeGapToggle');
-    if (egBtn) {
-        const exists = anyEdgeGapActive();
-        egBtn.classList.toggle('active', exists && dimVisibility.edgeGap);
-        _lgAvail(egBtn, exists, 'click a frame\'s Edge button in the frame list (Art tab).');
     }
     // Wall dims: always available (not conditional on existence). Keep the
     // arch-dim-layer display + button blue state in sync with the flag.
@@ -6814,14 +6775,6 @@ function _syncCatalogueBtn() {
 function toggleGroupBoxVisibility(btn) {
     if (!anyGroupDimExists()) return; // nothing to toggle
     dimVisibility.groupBox = !dimVisibility.groupBox;
-    saveDimVisibility();
-    drawElevAll();
-}
-
-// Toggle edge-gap dimension visibility (only meaningful if one exists).
-function toggleEdgeGapVisibility(btn) {
-    if (!anyEdgeGapActive()) return;
-    dimVisibility.edgeGap = !dimVisibility.edgeGap;
     saveDimVisibility();
     drawElevAll();
 }
@@ -8201,6 +8154,102 @@ function _elevApplyArt(f, payload) {
     ELEV_ART_FIELDS.forEach(k => { f[k] = payload[k]; });
     const row = (dashProjectData || []).filter(r => r && r.id === f.id)[0];
     if (row) ELEV_ART_FIELDS.forEach(k => { row[k] = payload[k]; });
+}
+// SWAP TWO PICTURES ON THE WALL (21.43). "click one image, drag it to the frame and it swaps images"
+// (Jordan). Drag a frame and let go over another: the two trade pictures (and everything that
+// belongs to the picture: title, artist, crop, link, whether Fill from folder still holds it) and
+// the dragged frame goes back to where it was. A two-way swap, unlike the frame list's drag, which
+// is a list reorder. Only art frames on the same layer: a wallcovering or a frame on another layer
+// under the pointer is an ordinary move.
+// A function, not a const: ART_CARRY_FIELDS is declared further down the file (module-scope TDZ).
+function _elevSwapFields() { return ART_CARRY_FIELDS.concat(['artType', 'folderArt', 'folderKept']); }
+function _elevSwapRow(f) { return f ? (dashProjectData || []).find(r => r && r.id === f.id) || null : null; }
+function _elevSwapOk(f) {
+    if (!f || f.active === false) return false;
+    const r = _elevSwapRow(f);
+    const prod = r ? r.product : f.product;
+    if (_isFlatGraphic(prod) || _isSourcedObject(prod)) return false;
+    return !r || _catRowTakesArt(r);
+}
+// The frame a drag of elevFrames[dragIdx] would swap with, from the letters under the pointer.
+function _elevSwapTargetFor(dragIdx, letters) {
+    const me = elevFrames[dragIdx];
+    if (!me || !_elevSwapOk(me)) return null;
+    for (const L of letters || []) {
+        if (!L || L === me.letter) continue;
+        const t = elevFrames.find(f => f && f.letter === L && f.active !== false);
+        if (!t || !_elevSwapOk(t) || _elevLayerOf(t) !== _elevLayerOf(me)) continue;
+        const a = _elevSwapRow(me) || me, b = _elevSwapRow(t) || t;
+        if (!_rowHasArt(a) && !_rowHasArt(b)) continue;   // nothing to trade
+        return t;
+    }
+    return null;
+}
+// Two pieces trade pictures (the wall's drag and the spec page's Option-drag, 21.45). Data only:
+// the caller redraws and pushes history.
+function _artSwapRows(ra, rb) {
+    if (!ra || !rb || ra === rb) return false;
+    const ta = {}, tb = {}, K = _elevSwapFields();
+    K.forEach(k => { ta[k] = ra[k]; tb[k] = rb[k]; });
+    const put = (r, v) => K.forEach(k => { if (v[k] === undefined) delete r[k]; else r[k] = v[k]; });
+    put(ra, tb); put(rb, ta);
+    pushUpdatesToElevations(dashProjectData.indexOf(ra));
+    pushUpdatesToElevations(dashProjectData.indexOf(rb));
+    return true;
+}
+function swapElevArtwork(fromLetter, toLetter, quiet) {
+    const fa = elevFrames.find(f => f && f.letter === fromLetter), fb = elevFrames.find(f => f && f.letter === toLetter);
+    if (!fa || !fb || fa === fb) return false;
+    const ra = _elevSwapRow(fa), rb = _elevSwapRow(fb);
+    if (ra && rb && ra !== rb) {
+        _artSwapRows(ra, rb);
+    } else {
+        const pa = _elevArtPayload(fa), pb = _elevArtPayload(fb);
+        _elevApplyArt(fa, pb); _elevApplyArt(fb, pa);
+    }
+    drawElevAll();
+    initElevControls();
+    if (typeof renderDashTable === 'function') { try { renderDashTable(); } catch (e) {} }
+    pushHistory();
+    scheduleAutosave();
+    if (!quiet) _toast('Pictures swapped', fromLetter + ' and ' + toLetter + ' traded pictures. Ctrl+Z to undo.');
+    return true;
+}
+// The picture-only drag (21.44): only an art frame that holds a picture.
+function _elevPicDragOk(f) { return !!(f && _elevSwapOk(f) && _rowHasArt(_elevSwapRow(f) || f)); }
+function _elevPicGhost(f, x, y) {
+    _elevPicGhostEnd();
+    const r = _elevSwapRow(f) || f;
+    const g = document.createElement('div'); g.id = 'elevPicGhost'; g.className = 'elev-pic-ghost';
+    const ar = (r.artworkW > 0 && r.artworkH > 0) ? r.artworkW / r.artworkH : ((f.w > 0 && f.h > 0) ? f.w / f.h : 1);
+    const W = ar >= 1 ? 96 : Math.round(96 * ar), H = ar >= 1 ? Math.round(96 / ar) : 96;
+    g.style.width = W + 'px'; g.style.height = H + 'px';
+    g.style.backgroundImage = 'url("' + String(r.artworkUrl || '').replace(/"/g, '%22') + '")';
+    document.body.appendChild(g);
+    document.body.classList.add('elev-pic-dragging');
+    _elevPicGhostMove(x, y);
+}
+function _elevPicGhostMove(x, y) { const g = document.getElementById('elevPicGhost'); if (g) { g.style.left = (x + 12) + 'px'; g.style.top = (y + 12) + 'px'; } }
+function _elevPicGhostEnd() { const g = document.getElementById('elevPicGhost'); if (g) g.remove(); document.body.classList.remove('elev-pic-dragging'); }
+// REMOVE ARTWORK (21.43): empty the selected frames. A picture someone placed goes to Art on hold
+// (20.48), as Remove in Items does; one Fill from folder put there and nobody kept is just emptied.
+function _elevRemoveArt(frames) {
+    const rows = [];
+    (frames || []).forEach(f => { const r = _elevSwapRow(f); if (r && _rowHasArt(r) && rows.indexOf(r) < 0) rows.push(r); });
+    if (!rows.length) { _toast('No artwork to remove', 'Select frames that hold a picture, then Remove artwork.'); return 0; }
+    let held = 0;
+    rows.forEach(r => {
+        if (!_ffOwns(r)) { if (_artBinAdd(r, 'removed')) held++; }
+        Object.keys(ART_CARRY_BLANK).forEach(k => { r[k] = ART_CARRY_BLANK[k]; });
+        delete r.artLink; delete r.folderArt; delete r.folderKept;
+        pushUpdatesToElevations(dashProjectData.indexOf(r));
+    });
+    drawElevAll();
+    try { initElevControls(); } catch (e) {}
+    pushHistory(); scheduleAutosave();
+    try { _ffRenderPanel(); } catch (e) {}
+    if (held) _artBinToast(held); else _toast('Artwork removed', rows.length + ' frame' + (rows.length === 1 ? '' : 's') + ' emptied. Ctrl+Z to undo.');
+    return rows.length;
 }
 // Move the artwork sitting in `fromLetter` so that it lands where `toLetter`'s is, and
 // let everything between shuffle up or down - a LIST reorder, not a two-way swap, because
@@ -16708,8 +16757,10 @@ let _artIncomingPx = null;
 const ART_MAX_PX = 1200, FLAT_ART_MAX_PX = 3200;
 function _artMaxFor(row) { return (row && _isFlatGraphic(row.product)) ? FLAT_ART_MAX_PX : ART_MAX_PX; }
 function processArtworkFile(file, onReady, opts) {
+    // opts.onFail (21.41): a batch caller (Fill from folder) takes the failure itself instead of a modal per file.
+    const _fail = (m) => { if (opts && typeof opts.onFail === 'function') opts.onFail(m); else showInfoModal(m.title, m.body); };
     const pre = _imageFilePrecheck(file);
-    if (pre) { showInfoModal(pre.title, pre.body); return; }
+    if (pre) { _fail(pre); return; }
     const reader = new FileReader();
     reader.onload = (ev) => {
         const img = new Image();
@@ -16728,10 +16779,10 @@ function processArtworkFile(file, onReady, opts) {
             _artIncomingPx = (/svg/i.test(file.type || '') || /\.svg$/i.test(file.name || '')) ? null : { w: img.naturalWidth || 0, h: img.naturalHeight || 0 };
             try { onReady(dataUrl, baseName, w, h); } finally { _artIncomingFile = null; _artIncomingPx = null; }
         };
-        img.onerror = () => { const m = _imageDecodeFailMsg(file); showInfoModal(m.title, m.body); };
+        img.onerror = () => _fail(_imageDecodeFailMsg(file));
         img.src = ev.target.result;
     };
-    reader.onerror = () => { const m = _imageReadFailMsg(file); showInfoModal(m.title, m.body); };
+    reader.onerror = () => _fail(_imageReadFailMsg(file));
     reader.readAsDataURL(file);
 }
 
@@ -17349,6 +17400,403 @@ function _elevAddArtworkFiles(targets, files) {
     if (files.length > targets.length) {
         _toast('Some pictures left over', files.length + ' pictures for ' + targets.length + ' frame' + (targets.length === 1 ? '' : 's') + ': the first ' + n + ' were used, in name order.');
     }
+}
+
+// ── FILL FROM FOLDER (21.41) ─────────────────────────────────────────────────
+// "link a folder of images ... trigger images to show up in all the frames ... click randomize over
+// and over until I get a combination I like ... populate all walls that had empty frames, so designers
+// have a base to start from and curate" (Jordan). Designers gather a folder (Unsplash, Pixabay, Ford
+// archives, other projects); one click puts a different picture in every empty frame on every wall.
+//   WHAT A SHUFFLE TOUCHES: an empty frame, or one this tool filled and nobody has claimed since.
+//   A piece the tool filled carries row.folderArt = the file name it was given; it stays the
+//   tool's only while row.artworkFile still equals it. Drop your own picture on a frame (or Keep
+//   it) and Shuffle leaves it alone. Clear empties only what the tool still holds.
+//   ONE ROLL IS ONE UNDO STEP. Only the pictures on the walls are saved; earlier rolls live in
+//   undo memory, never in the project file.
+//   SHAPE: an image goes to a frame of its own shape (portrait, landscape, square) while any of
+//   that shape is left, then to the nearest ratio. Sizes come from the file header (_ffDimsFromBytes),
+//   so a folder of hundreds reads in a moment; only the pictures a roll uses are decoded.
+const FF_EXT = /\.(jpe?g|png|webp|gif)$/i;
+const FF_SKIP_EXT = /\.(tiff?|psd|psb|heic|heif|raw|cr2|nef|ai|pdf|eps)$/i;
+let _ffPool = [];            // { file, name, base, w, h, ratio }   this session only
+let _ffFolder = null;        // { name, handle|null }
+let _ffSkipped = 0;          // files in the folder a browser cannot show (TIF, PSD, HEIC...)
+let _ffBusy = false;
+let _ffPos = null;            // where the panel was dragged to, this session
+const _ffCache = new Map();  // file key -> { u, n, w, h }   decoded pictures, re-used across rolls
+const FF_CACHE_MAX = 200;
+const _ffSettings = { scope: 'all', matchShape: true, repeats: false };
+try { const v = JSON.parse(localStorage.getItem('frame-ff-settings') || 'null'); if (v && typeof v === 'object') Object.assign(_ffSettings, v); } catch (e) {}
+function _ffSaveSettings() { try { localStorage.setItem('frame-ff-settings', JSON.stringify(_ffSettings)); } catch (e) {} }
+
+// Width and height from the first bytes of a JPEG, PNG, GIF or WebP, or null. A JPEG's EXIF
+// orientation 5-8 (a phone photo stored sideways) swaps them, as the browser will when it draws it.
+function _ffDimsFromBytes(b) {
+    if (!b || b.length < 30) return null;
+    const be16 = i => (b[i] << 8) | b[i + 1], le16 = i => b[i] | (b[i + 1] << 8);
+    const be32 = i => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return { w: be32(16), h: be32(20) };
+    if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return { w: le16(6), h: le16(8) };
+    if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
+        const tag = String.fromCharCode(b[12], b[13], b[14], b[15]);
+        if (tag === 'VP8 ') return { w: le16(26) & 0x3FFF, h: le16(28) & 0x3FFF };
+        if (tag === 'VP8L') return { w: 1 + (((b[22] & 0x3F) << 8) | b[21]), h: 1 + (((b[24] & 0x0F) << 10) | (b[23] << 2) | ((b[22] & 0xC0) >> 6)) };
+        if (tag === 'VP8X') return { w: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), h: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) };
+        return null;
+    }
+    if (b[0] === 0xFF && b[1] === 0xD8) {
+        let i = 2, orient = 1;
+        while (i + 9 < b.length) {
+            if (b[i] !== 0xFF) { i++; continue; }
+            const m = b[i + 1];
+            if (m === 0xFF) { i++; continue; }
+            if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+            const len = be16(i + 2);
+            if (m === 0xE1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {
+                const t = i + 10, le = b[t] === 0x49;   // 'II' little-endian, 'MM' big
+                const r16 = k => le ? le16(k) : be16(k);
+                const r32 = k => le ? (b[k] | (b[k + 1] << 8) | (b[k + 2] << 16) | (b[k + 3] << 24)) >>> 0 : be32(k);
+                const ifd = t + r32(t + 4);
+                if (ifd + 2 < b.length) {
+                    const n = r16(ifd);
+                    for (let e = 0; e < n && ifd + 2 + e * 12 + 10 < b.length; e++) {
+                        const at = ifd + 2 + e * 12;
+                        if (r16(at) === 0x0112) { orient = r16(at + 8); break; }
+                    }
+                }
+            }
+            if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) {
+                const h = be16(i + 5), w = be16(i + 7);
+                return orient >= 5 && orient <= 8 ? { w: h, h: w } : { w, h };
+            }
+            i += 2 + len;
+        }
+    }
+    return null;
+}
+async function _ffReadDims(file) {
+    try {
+        const buf = await file.slice(0, 262144).arrayBuffer();
+        const d = _ffDimsFromBytes(new Uint8Array(buf));
+        if (d && d.w > 0 && d.h > 0) return d;
+    } catch (e) {}
+    // A header we could not read (a progressive JPEG with a huge EXIF block): decode it.
+    return await new Promise(res => {
+        try {
+            const u = URL.createObjectURL(file), img = new Image();
+            img.onload = () => { URL.revokeObjectURL(u); res(img.naturalWidth ? { w: img.naturalWidth, h: img.naturalHeight } : null); };
+            img.onerror = () => { URL.revokeObjectURL(u); res(null); };
+            img.src = u;
+        } catch (e) { res(null); }
+    });
+}
+function _ffShapeOf(r) { return r < 0.9 ? 'p' : r > 1.1 ? 'l' : 's'; }
+
+// The files a folder offers, subfolders included (a designer sorts by source: Unsplash, Archives).
+async function _ffFilesFromHandle(dir, out, depth) {
+    out = out || []; depth = depth || 0;
+    for await (const entry of dir.values()) {
+        if (entry.name.charAt(0) === '.') continue;
+        if (entry.kind === 'file') { try { out.push(await entry.getFile()); } catch (e) {} }
+        else if (entry.kind === 'directory' && depth < 4) await _ffFilesFromHandle(entry, out, depth + 1);
+    }
+    return out;
+}
+async function _ffLoadFiles(files, folderName, handle) {
+    const list = Array.from(files || []).filter(f => f && f.name && f.name.charAt(0) !== '.');
+    _ffSkipped = list.filter(f => FF_SKIP_EXT.test(f.name)).length;
+    const imgs = list.filter(f => FF_EXT.test(f.name) && !_imageFilePrecheck(f));
+    const pool = [];
+    for (let i = 0; i < imgs.length; i += 8) {
+        const part = await Promise.all(imgs.slice(i, i + 8).map(async f => {
+            const d = await _ffReadDims(f); if (!d) return null;
+            return { file: f, name: f.name, base: f.name.replace(/\.[^.]+$/, ''), w: d.w, h: d.h, ratio: d.w / d.h };
+        }));
+        part.forEach(p => { if (p) pool.push(p); });
+        _ffStatus('Reading ' + Math.min(i + 8, imgs.length) + ' of ' + imgs.length + '…');
+    }
+    _ffPool = pool;
+    _ffFolder = { name: folderName || 'Folder', handle: handle || null };
+    if (handle) { try { await _linkStorePut('ff:folder', handle); } catch (e) {} }
+    _ffRenderPanel();
+    if (!pool.length) _toast('No pictures in that folder', 'Fill from folder reads JPG, PNG, WebP and GIF.' + (_ffSkipped ? ' ' + _ffSkipped + ' TIF, PSD or HEIC files were skipped: export them as JPG.' : ''));
+}
+async function _ffPickFolder() {
+    if (typeof window.showDirectoryPicker === 'function') {
+        let dir;
+        try { dir = await window.showDirectoryPicker({ id: 'farmhand-art-folder', mode: 'read' }); } catch (e) { return; }
+        _ffStatus('Reading the folder…');
+        const files = await _ffFilesFromHandle(dir);
+        return _ffLoadFiles(files, dir.name, dir);
+    }
+    // Safari and Firefox: the folder upload input. Nothing to remember between sessions.
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.multiple = true; inp.setAttribute('webkitdirectory', ''); inp.style.display = 'none';
+    inp.onchange = () => {
+        const files = Array.from(inp.files || []); inp.remove();
+        const first = files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : 'Folder';
+        _ffLoadFiles(files, first, null);
+    };
+    document.body.appendChild(inp); inp.click();
+}
+// The folder picked last time (Chrome keeps the handle; reading it again needs one click).
+async function _ffReconnect() {
+    const h = await _linkStoreGet('ff:folder');
+    if (!h) return _ffPickFolder();
+    try {
+        const q = h.queryPermission ? await h.queryPermission({ mode: 'read' }) : 'granted';
+        if (q !== 'granted' && (!h.requestPermission || await h.requestPermission({ mode: 'read' }) !== 'granted')) return;
+    } catch (e) { return _ffPickFolder(); }
+    _ffStatus('Reading the folder…');
+    _ffLoadFiles(await _ffFilesFromHandle(h), h.name, h);
+}
+
+// Every piece a shuffle may fill: active frames on the walls in scope, one per piece, never a
+// wallcovering, window film, sourced object or catalogue mockup slot.
+function _ffTargets(scope) {
+    const walls = scope === 'wall' ? [elevations[currentElevIndex]].filter(Boolean) : (elevations || []);
+    const seen = {}, out = [];
+    walls.forEach(w => (w.frames || []).forEach(f => {
+        if (!f || f.active === false || !f.id || seen[f.id]) return;
+        const idx = dashProjectData.findIndex(r => r && r.id === f.id);
+        const row = dashProjectData[idx];
+        if (!row || !_catRowTakesArt(row) || _isFlatGraphic(row.product) || _isSourcedObject(row.product)) return;
+        seen[f.id] = true;
+        const ours = _ffOwns(row);
+        if (row.artworkUrl && !ours) return;
+        let ow = 0, oh = 0;
+        try { const z = _rowOpeningAndPrint(row); ow = z.openW; oh = z.openH; } catch (e) {}
+        if (!(ow > 0 && oh > 0)) { ow = parseFloat(row.extW) || f.w || 1; oh = parseFloat(row.extH) || f.h || 1; }
+        out.push({ idx, id: row.id, ratio: ow / oh, current: ours ? row.folderArt : '' });
+    }));
+    return out;
+}
+// Named pieces (a spec page's Shuffle, 21.45): asked for by name, so a picture you placed is rolled
+// too (Ctrl+Z brings it back). Never a wallcovering, window film, sourced object or mockup slot.
+function _ffTargetsForIds(ids) {
+    const out = [];
+    (ids || []).forEach(id => {
+        const idx = dashProjectData.findIndex(r => r && r.id === id);
+        const row = dashProjectData[idx];
+        if (!row || out.some(t => t.id === id) || !_catRowTakesArt(row) || _isFlatGraphic(row.product) || _isSourcedObject(row.product)) return;
+        let ow = 0, oh = 0;
+        try { const z = _rowOpeningAndPrint(row); ow = z.openW; oh = z.openH; } catch (e) {}
+        if (!(ow > 0 && oh > 0)) { ow = parseFloat(row.extW) || 1; oh = parseFloat(row.extH) || 1; }
+        out.push({ idx, id: row.id, ratio: ow / oh, current: row.artworkFile || '' });
+    });
+    return out;
+}
+// 21.43: Keep sets folderKept instead of forgetting the picture came from the folder, so Clear can
+// still find it. _ffOwns: Shuffle may replace it. _ffFromFolder: Clear may empty it (kept or not).
+function _ffFromFolder(row) { return !!(row && row.folderArt && row.artworkUrl && row.folderArt === row.artworkFile); }
+function _ffOwns(row) { return _ffFromFolder(row) && !row.folderKept; }
+// The rows on the walls in the panel's scope.
+function _ffRowsInScope(scope) {
+    const walls = scope === 'wall' ? [elevations[currentElevIndex]].filter(Boolean) : (elevations || []);
+    const ids = {}; walls.forEach(w => (w.frames || []).forEach(f => { if (f && f.id) ids[f.id] = true; }));
+    return dashProjectData.filter(r => r && ids[r.id]);
+}
+
+// Which picture goes where, as { rowId: poolEntry }. Pure, so a test can roll it with a seeded rng.
+function _ffPlan(targets, pool, settings, rng) {
+    rng = rng || Math.random;
+    const out = {};
+    if (!targets.length || !pool.length) return out;
+    const order = targets.slice();
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
+    const used = new Set();
+    const pick = (list) => list.length ? list[Math.floor(rng() * list.length)] : null;
+    order.forEach(t => {
+        const shape = _ffShapeOf(t.ratio);
+        const fresh = pool.filter(p => !used.has(p) && p.base !== t.current);
+        let c = null;
+        if (settings.matchShape) c = pick(fresh.filter(p => _ffShapeOf(p.ratio) === shape));
+        if (!c && fresh.length) {
+            if (settings.matchShape) {
+                const lr = Math.log(t.ratio);
+                const best = Math.min.apply(null, fresh.map(p => Math.abs(Math.log(p.ratio) - lr)));
+                c = pick(fresh.filter(p => Math.abs(Math.log(p.ratio) - lr) <= best + 0.15));
+            } else c = pick(fresh);
+        }
+        if (!c && settings.repeats) {
+            const any = pool.filter(p => p.base !== t.current);
+            c = pick(settings.matchShape ? (any.filter(p => _ffShapeOf(p.ratio) === shape).length ? any.filter(p => _ffShapeOf(p.ratio) === shape) : any) : any) || pick(pool);
+        }
+        if (c) { out[t.id] = c; used.add(c); }
+    });
+    return out;
+}
+function _ffFileKey(f) { return (f.name || '') + '|' + (f.size || 0) + '|' + (f.lastModified || 0); }
+function _ffDecode(entry, max) {
+    const key = _ffFileKey(entry.file) + '|' + max;
+    if (_ffCache.has(key)) return Promise.resolve(_ffCache.get(key));
+    return new Promise(res => {
+        let done = false;
+        const finish = v => { if (done) return; done = true; res(v); };
+        processArtworkFile(entry.file, (u, n, w, h) => {
+            const v = { u, n, w, h, file: entry.file };
+            _ffCache.set(key, v);
+            if (_ffCache.size > FF_CACHE_MAX) _ffCache.delete(_ffCache.keys().next().value);
+            finish(v);
+        }, { max: max, onFail: () => finish(null) });
+    });
+}
+function _ffPutOnRow(idx, v) {
+    const row = dashProjectData[idx]; if (!row || !v) return;
+    _artIncomingFile = v.file;   // so the piece links to its file, as a dropped picture does (19.74)
+    try {
+        row.artworkUrl = v.u; row.artworkFile = v.n; row.artworkW = v.w || 0; row.artworkH = v.h || 0;
+        _linkAttach(row);
+    } finally { _artIncomingFile = null; }
+    row.artZoom = 1; row.artPanX = 0; row.artPanY = 0;
+    _artIdentityResetOnSwap(row, v.n);   // a different picture is a different artwork (20.28)
+    row.imageCode = v.n;
+    row.folderArt = v.n;
+    pushUpdatesToElevations(idx);
+}
+async function _ffShuffle(ids) {
+    if (_ffBusy) return;
+    const named = Array.isArray(ids);
+    if (!_ffPool.length) {
+        if (!named) { _ffPickFolder(); return; }
+        _toast('Choose a folder of pictures', 'Shuffle fills from a folder: pick one and the pictures go in.');
+        await _ffPickFolder();
+        if (!_ffPool.length) return;
+    }
+    const targets = named ? _ffTargetsForIds(ids) : _ffTargets(_ffSettings.scope);
+    if (named && !targets.length) { _toast('Nothing to shuffle', 'These pieces do not take a picture (a wallcovering, window film, object or mockup slot).'); return; }
+    if (!targets.length) {
+        _toast('No frames to fill', _ffSettings.scope === 'wall' ? 'Every frame on this wall has a picture you placed or kept. Clear one, or fill Every wall.' : 'Every frame on every wall has a picture you placed or kept.');
+        return;
+    }
+    const plan = _ffPlan(targets, _ffPool, _ffSettings);
+    _ffBusy = true; _ffRenderPanel();
+    let n = 0, short = 0;
+    try {
+        const jobs = targets.map(t => ({ t, e: plan[t.id] }));
+        for (let i = 0; i < jobs.length; i += 4) {
+            const part = jobs.slice(i, i + 4);
+            const got = await Promise.all(part.map(j => j.e ? _ffDecode(j.e, _artMaxFor(dashProjectData[j.t.idx])) : Promise.resolve(null)));
+            part.forEach((j, k) => { if (got[k]) { _ffPutOnRow(j.t.idx, got[k]); n++; } else short++; });
+            _ffStatus('Filling ' + Math.min(i + 4, jobs.length) + ' of ' + jobs.length + '…');
+        }
+    } finally { _ffBusy = false; }
+    if (n) { drawElevAll(); pushHistory(); scheduleAutosave(); }
+    if (n && named) { try { _dsAfterFrameApply(); } catch (e) {} }
+    _ffRenderPanel();
+    if (n && !short) _ffTipOnce();
+    if (short) _toast('Not enough pictures', n + ' of ' + targets.length + ' frames filled: the folder ran out of ' + (_ffSettings.matchShape ? 'pictures of the right shape' : 'pictures') + '. Add more to the folder and Rescan, or tick Repeat pictures.');
+}
+// HOW PEOPLE FIND THE SWAP (21.45): once per browser, after a first good roll, a tip says so.
+function _ffTipOnce() {
+    try { if (localStorage.getItem('frame-ff-tip')) return; localStorage.setItem('frame-ff-tip', '1'); } catch (e) { return; }
+    _toast('Tip: swap two pictures', 'Hold Option (Alt) and drag a picture onto another frame: they trade pictures and the frames stay put. Works on the wall and on spec pages.');
+}
+// Keep: the picture becomes the designer's, and Shuffle leaves it alone from now on.
+function _ffKeep(all) {
+    let ids;
+    if (all) ids = dashProjectData.filter(_ffOwns).map(r => r.id);
+    else ids = (getSelectedFrames() || []).map(f => f.id);
+    let n = 0;
+    ids.forEach(id => { const r = dashProjectData.find(x => x && x.id === id); if (r && _ffOwns(r)) { r.folderKept = true; n++; } });
+    if (!n) { _toast(all ? 'Nothing to keep' : 'Select frames to keep', all ? 'No frame holds a shuffled picture.' : 'Click a frame on the wall (Shift for several) that holds a shuffled picture, then Keep selected.'); return; }
+    pushHistory(); scheduleAutosave(); _ffRenderPanel();
+    _toast('Kept ' + n, n + ' picture' + (n === 1 ? '' : 's') + ' will stay put when you Shuffle.');
+}
+// CHANGED 21.43: "the clear button does not seem to work, especially when ... locking in a selection"
+// (Jordan). It skipped kept pictures, so after Keep it found nothing. It now empties every picture
+// that came from the folder on the walls in scope, kept ones included; pictures you dropped stay.
+function _ffClear() {
+    const rows = _ffRowsInScope(_ffSettings.scope).filter(_ffFromFolder);
+    const where = _ffSettings.scope === 'wall' ? 'this wall' : 'every wall';
+    if (!rows.length) { _toast('Nothing to clear', 'No frame on ' + where + ' holds a picture from the folder.'); return; }
+    const kept = rows.filter(r => r.folderKept).length;
+    _confirmDestroy({
+        title: 'Clear ' + rows.length + ' folder picture' + (rows.length === 1 ? '' : 's') + '?',
+        body: 'Empties every frame on ' + where + ' holding a picture from the folder' + (kept ? ', the ' + kept + ' you kept included' : '') + '. Pictures you dropped in yourself stay.',
+        confirm: 'Clear', undoable: true,
+        onConfirm: () => {
+            rows.forEach(r => {
+                const i = dashProjectData.indexOf(r); if (i < 0 || !_ffFromFolder(r)) return;
+                r.artworkUrl = ''; r.artworkFile = ''; r.imageCode = ''; r.artworkW = 0; r.artworkH = 0;
+                delete r.folderArt; delete r.folderKept; delete r.artLink;
+                pushUpdatesToElevations(i);
+            });
+            drawElevAll(); pushHistory(); scheduleAutosave(); _ffRenderPanel();
+        },
+    });
+}
+
+// THE PANEL: modeless, beside the dock, so the wall stays in view while you keep clicking Shuffle.
+function _ffStatus(t) { const el = document.getElementById('ffStatus'); if (el) el.textContent = t; }
+function openFillFromFolder() {
+    let p = document.getElementById('ffPanel');
+    if (p) { p.remove(); return; }
+    p = document.createElement('div'); p.id = 'ffPanel'; p.className = 'ff-panel';
+    const host = document.getElementById('view-elevation') || document.body;
+    host.appendChild(p);
+    const dock = document.getElementById('elevToolDock');
+    if (_ffPos) { p.style.left = _ffPos.left; p.style.top = _ffPos.top; }
+    else if (dock && dock.getBoundingClientRect) {
+        const r = dock.getBoundingClientRect(), hr = host.getBoundingClientRect ? host.getBoundingClientRect() : { left: 0, top: 0 };
+        p.style.left = Math.round(r.right - hr.left + 8) + 'px'; p.style.top = Math.round(r.top - hr.top) + 'px';
+    }
+    _ffRenderPanel();
+    if (!_ffPool.length) _linkStoreGet('ff:folder').then(h => { if (h && !_ffPool.length) { _ffFolder = { name: h.name, handle: h, offline: true }; _ffRenderPanel(); } });
+}
+function _ffRenderPanel() {
+    const p = document.getElementById('ffPanel'); if (!p) return;
+    const owned = dashProjectData.filter(_ffOwns).length, keptN = dashProjectData.filter(r => _ffFromFolder(r) && r.folderKept).length;
+    const esc = s => _svgEsc(String(s || ''));
+    const folderLine = _ffPool.length
+        ? '<b>' + esc(_ffFolder && _ffFolder.name) + '</b> · ' + _ffPool.length + ' picture' + (_ffPool.length === 1 ? '' : 's') + (_ffSkipped ? ' <span class="ff-dim">(' + _ffSkipped + ' TIF/PSD skipped)</span>' : '')
+        : (_ffFolder && _ffFolder.offline ? 'Last folder: <b>' + esc(_ffFolder.name) + '</b>' : 'No folder yet');
+    p.innerHTML =
+        '<div class="ff-head"><span>Fill from folder</span><button type="button" class="ff-x" title="Close" data-ff="close">×</button></div>'
+        + '<div class="ff-folder">' + folderLine + '</div>'
+        + '<div class="ff-row">'
+        + (_ffFolder && _ffFolder.offline && !_ffPool.length ? '<button type="button" class="action-btn btn-secondary" data-ff="reconnect">Open ' + esc(_ffFolder.name) + '</button>' : '')
+        + '<button type="button" class="action-btn btn-secondary" data-ff="pick">' + (_ffPool.length ? 'Change folder' : 'Choose folder…') + '</button>'
+        + (_ffPool.length && _ffFolder && _ffFolder.handle ? '<button type="button" class="action-btn btn-secondary" data-ff="rescan" title="Read the folder again, to pick up pictures you added">Rescan</button>' : '')
+        + '</div>'
+        + '<div class="ff-label">Fill</div>'
+        + '<div class="frame-tabs ff-scope"><button type="button" class="frame-tab' + (_ffSettings.scope === 'all' ? ' active' : '') + '" data-ff="scope-all">Every wall</button><button type="button" class="frame-tab' + (_ffSettings.scope === 'wall' ? ' active' : '') + '" data-ff="scope-wall">This wall</button></div>'
+        + '<label class="ff-check"><input type="checkbox" data-ff="shape"' + (_ffSettings.matchShape ? ' checked' : '') + '>Match shape (portrait pictures in portrait frames)</label>'
+        + '<label class="ff-check"><input type="checkbox" data-ff="repeats"' + (_ffSettings.repeats ? ' checked' : '') + '>Repeat pictures when the folder runs short</label>'
+        + '<button type="button" class="action-btn btn-primary ff-go" data-ff="shuffle"' + (_ffBusy ? ' disabled' : '') + '>' + (_ffBusy ? 'Filling…' : (_ffPool.length ? 'Shuffle' : 'Choose a folder to start')) + '</button>'
+        + '<div class="ff-status" id="ffStatus">' + (owned || keptN ? (owned ? owned + (owned === 1 ? ' frame holds' : ' frames hold') + ' a shuffled picture' : 'Nothing left to shuffle') + (keptN ? ' \u00b7 ' + keptN + ' kept' : '') : 'Fills empty frames. Click again for a new mix.') + '</div>'
+        + '<div class="ff-row"><button type="button" class="action-btn btn-secondary" data-ff="keep" title="The selected frames keep their picture: Shuffle leaves them alone">Keep selected</button><button type="button" class="action-btn btn-secondary" data-ff="keepall" title="Every shuffled picture stays put: Shuffle then only fills empty frames">Keep all</button></div>'
+        + '<div class="ff-row"><button type="button" class="action-btn btn-secondary" data-ff="remove" title="Take the pictures out of the selected frames">Remove selected</button><button type="button" class="action-btn btn-secondary" data-ff="clear" title="Empty every frame holding a picture from the folder, kept ones included (on the walls chosen above)">Clear</button></div>'
+        + '<div class="ff-help">Shuffle only changes frames it filled. Drop your own picture on a frame, or Keep it, and it stays. Drag a frame onto another to swap their pictures; Option-drag moves just the picture. Ctrl+Z steps back.</div>';
+    // Drag it by its title, off whatever part of the wall it covers. The spot is kept for the session.
+    const head = p.querySelector('.ff-head');
+    if (head) head.onpointerdown = (e) => {
+        if (e.target.closest('button')) return;
+        const sx = e.clientX, sy = e.clientY, l0 = p.offsetLeft, t0 = p.offsetTop;
+        const host = p.offsetParent || document.body;
+        const mv = (ev) => {
+            const maxL = Math.max(0, (host.clientWidth || 0) - p.offsetWidth), maxT = Math.max(0, (host.clientHeight || 0) - 40);
+            p.style.left = Math.min(maxL, Math.max(0, l0 + ev.clientX - sx)) + 'px';
+            p.style.top = Math.min(maxT, Math.max(0, t0 + ev.clientY - sy)) + 'px';
+            _ffPos = { left: p.style.left, top: p.style.top };
+        };
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+        e.preventDefault();
+    };
+    p.querySelectorAll('[data-ff]').forEach(el => {
+        const k = el.getAttribute('data-ff');
+        const on = {
+            close: () => p.remove(), pick: _ffPickFolder, reconnect: _ffReconnect,
+            rescan: () => { const h = _ffFolder && _ffFolder.handle; if (h) { _ffStatus('Reading the folder…'); _ffFilesFromHandle(h).then(f => _ffLoadFiles(f, h.name, h)); } },
+            'scope-all': () => { _ffSettings.scope = 'all'; _ffSaveSettings(); _ffRenderPanel(); },
+            'scope-wall': () => { _ffSettings.scope = 'wall'; _ffSaveSettings(); _ffRenderPanel(); },
+            shuffle: _ffShuffle, keep: () => _ffKeep(false), keepall: () => _ffKeep(true), clear: _ffClear,
+            remove: () => _elevRemoveArt((elevFrames || []).filter(f => f && f.active && f.selected)),
+        }[k];
+        if (el.type === 'checkbox') el.onchange = () => { _ffSettings[k === 'shape' ? 'matchShape' : 'repeats'] = el.checked; _ffSaveSettings(); };
+        else if (on) el.onclick = on;
+    });
 }
 
 function clearDashArtwork() {
@@ -36838,6 +37286,10 @@ function _dsArtHotspots(page, desc) {
                 pick.onchange = () => { const f = pick.files && pick.files[0]; if (f) _dsPlaceArtFile(desc, row.id, f); };
                 pick.click();
             });
+            if (!_isFlatGraphic(row.product) && !_isSourcedObject(row.product)) {
+                // 21.45: "can I do all the frame shuffle and image swaps on the spec pages" (Jordan).
+                btn('Shuffle', 'shuffle', 'A different picture for ' + row.id + ' from your Fill from folder folder. Option-drag a picture onto another to swap them.', () => _ffShuffle([row.id]));
+            }
             if (!row.artworkUrl) { const h = document.createElement('div'); h.className = 'ds-art-hot-hint'; h.textContent = 'Drop an image here'; hot.appendChild(h); }
         }
         if (!bar.childNodes.length) return;
@@ -36846,8 +37298,61 @@ function _dsArtHotspots(page, desc) {
     });
     if (page._artHotWired) return;
     page._artHotWired = true;
+    page.addEventListener('mousedown', (e) => _dsArtSwapDown(page, e), true);
     page.addEventListener('mousemove', (e) => _dsArtHotLight(page, e.clientX, e.clientY));
     page.addEventListener('mouseleave', () => _dsArtHotLight(page, null, null));
+}
+// OPTION-DRAG A PICTURE ONTO ANOTHER ON A SPEC PAGE (21.45): the wall's gesture (21.44), on the page.
+// Only from the page's own picture (never a note, text or control on top of it), only with Option.
+function _dsArtHotAt(page, cx, cy) {
+    return Array.from(page.querySelectorAll(':scope > .ds-art-hot')).find(h => { const r = h.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; }) || null;
+}
+function _dsArtSwapDown(page, e) {
+    if (!e.altKey || e.button !== 0) return;
+    const t = e.target;
+    // The picture's own hover buttons cover a small picture, so Option on them still carries the picture
+    // (an Option-click that does not move is left to the button). Any other control keeps its press.
+    const onHotBtn = !!(t && t.closest && t.closest('.ds-art-hot-btn'));
+    if (!onHotBtn && t && t.closest && t.closest('button, input, textarea, select, [contenteditable="true"]')) return;
+    if (!(t === page || (t && (t.tagName === 'IMG' || t.tagName === 'CANVAS')) || (t && t.closest && t.closest('.ds-art-hot')))) return;
+    const from = _dsArtHotAt(page, e.clientX, e.clientY); if (!from) return;
+    const rowOf = (h) => (dashProjectData || []).find(r => r && r.id === h.getAttribute('data-art-id')) || null;
+    const ra = rowOf(from);
+    if (!ra || !_rowHasArt(ra) || !_catRowTakesArt(ra) || _isFlatGraphic(ra.product) || _isSourcedObject(ra.product)) return;
+    if (!onHotBtn) { e.preventDefault(); e.stopPropagation(); }
+    const sx = e.clientX, sy = e.clientY;
+    let to = null, started = false;
+    const mv = (ev) => {
+        if (!started) {
+            if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
+            started = true; _elevPicGhost(ra, ev.clientX, ev.clientY);
+        }
+        _elevPicGhostMove(ev.clientX, ev.clientY);
+        const h = _dsArtHotAt(page, ev.clientX, ev.clientY);
+        const rb = h && h !== from ? rowOf(h) : null;
+        to = (rb && _catRowTakesArt(rb) && !_isFlatGraphic(rb.product) && !_isSourcedObject(rb.product)) ? h : null;
+        page.querySelectorAll(':scope > .ds-art-hot.swap-target').forEach(n => { if (n !== to) n.classList.remove('swap-target'); });
+        if (to) to.classList.add('swap-target');
+    };
+    const up = () => {
+        window.removeEventListener('mousemove', mv, true); window.removeEventListener('mouseup', up, true);
+        _elevPicGhostEnd();
+        page.querySelectorAll(':scope > .ds-art-hot.swap-target').forEach(n => n.classList.remove('swap-target'));
+        if (!started) return;
+        // a drag that began on a hover button must not also click it when it ends there
+        if (onHotBtn) {
+            const eat = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+            window.addEventListener('click', eat, { capture: true, once: true });
+            setTimeout(() => window.removeEventListener('click', eat, true), 0);   // only the click of this mouseup
+        }
+        const rb = to ? rowOf(to) : null;
+        if (!rb || !_artSwapRows(ra, rb)) return;
+        try { drawElevAll(); } catch (er) {}
+        pushHistory(); scheduleAutosave();
+        _toast('Pictures swapped', ra.id + ' and ' + rb.id + ' traded pictures. Ctrl+Z to undo.');
+        try { _dsAfterFrameApply(); } catch (er) {}
+    };
+    window.addEventListener('mousemove', mv, true); window.addEventListener('mouseup', up, true);
 }
 function _dsArtHotLight(page, cx, cy) {
     const b = page.getBoundingClientRect();
@@ -42620,6 +43125,20 @@ function _dsRenderTools() {
         lk.style.textTransform = 'none'; lk.style.letterSpacing = '0';
         sub2.appendChild(lk);
     }
+    // 21.45: SHUFFLE THE PAGE'S PICTURES from the Fill from folder folder, and say how to swap.
+    if (desc.kind === 'spec' && !desc._install) {
+        const ids = ((desc.members && desc.members.length ? desc.members : [desc.row]) || []).filter(Boolean).map(r => r.id);
+        if (_ffTargetsForIds(ids).length) {
+            const box = document.createElement('div'); box.className = 'ds-ff-box'; box.id = 'dsFfBox';
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'action-btn btn-secondary'; b.id = 'dsFfShuffle';
+            b.textContent = ids.length > 1 ? 'Shuffle pictures on this page' : 'Shuffle this picture';
+            b.title = 'New pictures from your Fill from folder folder. Click again for another mix; Ctrl+Z steps back.';
+            b.onclick = () => _ffShuffle(ids);
+            const tip = document.createElement('div'); tip.className = 'ds-ff-tip';
+            tip.textContent = 'Option-drag (Alt) a picture onto another to swap them. Hover a picture for Shuffle, Replace image and Change frame.';
+            box.appendChild(b); box.appendChild(tip); t.appendChild(box);
+        }
+    }
     // WHERE THIS PAGE SITS, for any page that can be moved. Ahead of every kind-specific
     // branch below, because several of them return early and this belongs to all of them.
     // Self-hiding, so a generated page shows nothing rather than a control that refuses.
@@ -47001,8 +47520,10 @@ function _elevReadoutHtml() {
     if (sel.length > 1) {
         const x0 = Math.min.apply(null, sel.map(f => f.x)), x1 = Math.max.apply(null, sel.map(f => f.x + f.w));
         const y0 = Math.min.apply(null, sel.map(f => f.y)), y1 = Math.max.apply(null, sel.map(f => f.y + f.h));
+        const anyArt = sel.some(f => _rowHasArt(_elevSwapRow(f) || f));
         return '<div><b>' + sel.length + ' frames</b>' + _esc(sel.map(f => f.letter).filter(Boolean).join(', ')) + '</div>'
-            + '<div>' + L(x1 - x0) + ' × ' + L(y1 - y0) + ' overall' + dot + 'centre ' + L((y0 + y1) / 2) + ' AFF</div>';
+            + '<div>' + L(x1 - x0) + ' × ' + L(y1 - y0) + ' overall' + dot + 'centre ' + L((y0 + y1) / 2) + ' AFF</div>'
+            + (anyArt ? '<div class="er-acts"><a data-er="rmart" title="Take the pictures out of the selected frames">Remove artwork</a></div>' : '');
     }
     const f = sel[0];
     const row = (dashProjectData || []).find(r => r && r.id === f.id) || null;
@@ -47021,7 +47542,10 @@ function _elevReadoutHtml() {
         if (who) bits.push(who);
         if (bits.length) h += '<div>' + bits.map(_esc).join(dot) + '</div>';
         h += '<div class="er-acts">' + (plain ? '' : '<a data-er="frame" title="Pick a moulding from the frame library for this piece">Change frame</a>')
-            + '<a data-er="all" title="Size, mats, glass, hardware, print file and everything else for this piece, in Items. A button there brings you back.">Details</a></div>';
+            + '<a data-er="all" title="Size, mats, glass, hardware, print file and everything else for this piece, in Items. A button there brings you back.">Details</a>'
+            + (!plain && _rowHasArt(row) ? '<a data-er="rmart" title="Take the picture out of this frame (a picture you placed goes to Art on hold)">Remove artwork</a>' : '') + '</div>';
+        // 21.45: say the gesture where it applies; nobody finds a modifier key on their own.
+        if (!plain && _rowHasArt(row)) h += '<div class="er-tip">Option-drag (Alt) onto another frame to swap pictures</div>';
     }
     return h;
 }
@@ -47041,6 +47565,7 @@ function _elevReadoutSync() {
         el = document.createElement('div'); el.id = 'elevReadout'; el.className = 'elev-readout';
         el.onclick = (ev) => {
             const a = ev.target && ev.target.closest ? ev.target.closest('[data-er]') : null; if (!a) return;
+            if (a.getAttribute('data-er') === 'rmart') { _elevRemoveArt((elevFrames || []).filter(x => x && x.active && x.selected)); return; }
             const f = (elevFrames || []).filter(x => x && x.active && x.selected)[0];
             const row = f ? (dashProjectData || []).find(r => r && r.id === f.id) : null; if (!row) return;
             if (a.getAttribute('data-er') === 'frame') { const idx = dashProjectData.indexOf(row); if (idx < 0) return; try { selectDashRow(idx); } catch (e) {} openFrameBrowser(); }
@@ -53875,34 +54400,6 @@ function initElevControls() {
             const n = elevFrames.filter(x => _elevLayerOf(x) === _lastLayer).length;
             html += `<div class="elev-layer-head" data-layer="${L.key}" title="${_svgEsc(L.tip)}">${_svgEsc(L.label)}<span class="elev-layer-n">${n}</span></div>`;
         }
-        const activeNeighbors = elevFrames.filter(n => n.letter !== f.letter && n.active).slice().sort((a, b) => {
-            const la = a.letter || '';
-            const lb = b.letter || '';
-            if (la.length !== lb.length) return la.length - lb.length;
-            return la < lb ? -1 : la > lb ? 1 : 0;
-        });
-        const targetButtons = activeNeighbors.map(n => `<button class="toggle-status ${f.dimTo.includes(n.letter)?'active':''}" style="padding:1px 3px; font-size:8px; border-radius:var(--r-2);" onclick="toggleElevDimTarget(${idx}, '${n.letter}', event)">${n.letter}</button>`).join('');
-
-        // 4 distance-dim icon buttons: ↑ ceiling, ↓ floor, ← left wall, → right wall.
-        // Tiny so they fit alongside the existing letter targets. Tooltips clarify.
-        // distToggles is per-frame state — default false, persists with the frame.
-        const dt = f.distToggles || { ceiling: false, floor: false, left: false, right: false };
-
-        // data-frame-letter attaches the letter for hover pairing — pure-CSS hover
-        // wouldn't work since the elements aren't siblings in the DOM, so we use
-        // JS event handlers (added after render) that look up the matching panel
-        // / frame by this attribute.
-        //
-        // Layout: distance dim toggles sit at the LEFT END of the icon row,
-        // styled as icon-btn (same as Move/Edit/Duplicate/Remove). Active state
-        // uses .active class on icon-btn which matches the .grouped treatment
-        // (accent background, white arrow). Tooltips use the consistent
-        // "Distance to <wall>" pattern.
-        // Count of active edge-gap toggles — used for the indicator dot on
-        // the collapsed edge-gap button. Showing the count instead of just
-        // a binary on/off makes it possible to glance at the row and see
-        // "ah, this frame has 2 distance dims set."
-        const dtActiveCount = (dt.ceiling?1:0) + (dt.floor?1:0) + (dt.left?1:0) + (dt.right?1:0);
         html += `
             <div class="compact-frame-item" data-frame-letter="${f.letter}">
                 <div class="frame-item-top-row">
@@ -53921,22 +54418,6 @@ function initElevControls() {
                                    onclick="event.stopPropagation()"
                                    ondragstart="event.preventDefault()"
                                    title="Edit ITEM CODE: applies to all elevations using this frame">
-                        </div>
-                        <!-- WALL ALIGN: 2 sub-buttons inside this column. -->
-                        <div class="frame-col frame-col-act" style="gap:0; flex-direction:row;">
-                            <div style="width:26px; display:flex; justify-content:center;">
-                                <button class="icon-btn" title="Snap to Hang Height" onclick="snapFrameToHang(${idx}, event)">${svgSnapHang}</button>
-                            </div>
-                            <div style="width:26px; display:flex; justify-content:center;">
-                                <button class="icon-btn" title="Snap to Wall Center" onclick="snapFrameToWallCenter(${idx}, event)">${svgSnapWallCenter}</button>
-                            </div>
-                        </div>
-                        <!-- EDGE GAP collapsed: opens popover. -->
-                        <div class="frame-col frame-col-act">
-                            <button class="icon-btn edge-gap-trigger ${dtActiveCount>0?'has-active':''}" title="Edge Gap: distance to wall edges" onclick="openEdgeGapPopover(${idx}, this, event)">
-                                ${svgEdgeGap}
-                                ${dtActiveCount>0 ? `<span class="edge-gap-badge">${dtActiveCount}</span>` : ''}
-                            </button>
                         </div>
                         <!-- Toggle (active on/off). -->
                         <div class="frame-col">
@@ -53962,7 +54443,6 @@ function initElevControls() {
                         </div>
                     </div>
                 </div>
-                ${targetButtons ? `<div class="frame-item-targets-row"><span class="frame-item-targets-inline">${targetButtons}</span></div>` : ''}
             </div>`;
     });
     container.innerHTML = html;
@@ -54001,144 +54481,8 @@ function openElevLayerMenu(idx, btn, e) {
 }
 
 
-// ──────────────────────────────────────────────────────────────────────────
-// EDGE GAP POPOVER
-// ──────────────────────────────────────────────────────────────────────────
-// One global popover element, repositioned and repopulated each time it
-// opens. Clicking a direction toggle inside the popover updates the canvas
-// + the trigger's badge WITHOUT rebuilding the panel — so the popover stays
-// open for fast multi-toggle workflows. Click outside or on the trigger
-// again to close.
-//
-// State:
-//   _edgeGapPopoverOpen: bool — whether the popover is currently shown
-//   _edgeGapPopoverIdx:  frame index whose toggles the popover controls
-//   _edgeGapPopoverTrigger: the button that opened it (for re-anchoring)
-
-let _edgeGapPopoverOpen = false;
-let _edgeGapPopoverIdx = null;
-let _edgeGapPopoverTrigger = null;
-
-function openEdgeGapPopover(idx, triggerBtn, e) {
-    if (e) e.stopPropagation();
-    // Toggle behavior: clicking the same trigger again closes the popover
-    if (_edgeGapPopoverOpen && _edgeGapPopoverIdx === idx) {
-        closeEdgeGapPopover();
-        return;
-    }
-    _edgeGapPopoverIdx = idx;
-    _edgeGapPopoverTrigger = triggerBtn;
-    _edgeGapPopoverOpen = true;
-
-    let pop = document.getElementById('edgeGapPopover');
-    if (!pop) {
-        pop = document.createElement('div');
-        pop.id = 'edgeGapPopover';
-        pop.className = 'edge-gap-popover';
-        document.body.appendChild(pop);
-    }
-    renderEdgeGapPopover();
-    positionEdgeGapPopover();
-    // Bind outside-click dismissal on next tick so the current click doesn't
-    // immediately dismiss the popover we just opened.
-    setTimeout(() => {
-        document.addEventListener('click', edgeGapPopoverOutsideClick, true);
-    }, 0);
-}
-
-function closeEdgeGapPopover() {
-    _edgeGapPopoverOpen = false;
-    _edgeGapPopoverIdx = null;
-    _edgeGapPopoverTrigger = null;
-    const pop = document.getElementById('edgeGapPopover');
-    if (pop) pop.style.display = 'none';
-    document.removeEventListener('click', edgeGapPopoverOutsideClick, true);
-}
-
-function edgeGapPopoverOutsideClick(e) {
-    const pop = document.getElementById('edgeGapPopover');
-    if (!pop) return;
-    if (pop.contains(e.target)) return;
-    // Also don't close if user clicked the trigger button (its own onclick
-    // will toggle the popover off — letting outside-click ALSO close would
-    // re-open it via the toggle logic, which is confusing).
-    if (_edgeGapPopoverTrigger && _edgeGapPopoverTrigger.contains(e.target)) return;
-    closeEdgeGapPopover();
-}
-
-function renderEdgeGapPopover() {
-    const pop = document.getElementById('edgeGapPopover');
-    if (!pop) return;
-    const f = elevFrames[_edgeGapPopoverIdx];
-    if (!f) return;
-    const dt = f.distToggles || { ceiling: false, floor: false, left: false, right: false };
-    pop.innerHTML = `
-        <div class="edge-gap-popover-grid">
-            <div></div>
-            <button class="icon-btn ${dt.ceiling?'active':''}" title="Ceiling" onclick="toggleEdgeGapFromPopover('ceiling')">${svgArrowUp}</button>
-            <div></div>
-            <button class="icon-btn ${dt.left?'active':''}" title="Left Wall" onclick="toggleEdgeGapFromPopover('left')">${svgArrowLeft}</button>
-            <div class="edge-gap-popover-center"></div>
-            <button class="icon-btn ${dt.right?'active':''}" title="Right Wall" onclick="toggleEdgeGapFromPopover('right')">${svgArrowRight}</button>
-            <div></div>
-            <button class="icon-btn ${dt.floor?'active':''}" title="Floor" onclick="toggleEdgeGapFromPopover('floor')">${svgArrowDown}</button>
-            <div></div>
-        </div>
-    `;
-    pop.style.display = 'block';
-}
-
-function positionEdgeGapPopover() {
-    const pop = document.getElementById('edgeGapPopover');
-    if (!pop || !_edgeGapPopoverTrigger) return;
-    const rect = _edgeGapPopoverTrigger.getBoundingClientRect();
-    // Anchor below the trigger by default, but flip above if not enough room
-    const popHeight = 116;  // approximate; refine if content changes
-    const popWidth = 110;
-    let top = rect.bottom + 4;
-    let left = rect.left + rect.width / 2 - popWidth / 2;
-    // Clamp to viewport
-    if (top + popHeight > window.innerHeight - 8) {
-        top = rect.top - popHeight - 4;
-    }
-    if (left < 8) left = 8;
-    if (left + popWidth > window.innerWidth - 8) left = window.innerWidth - popWidth - 8;
-    pop.style.top = top + 'px';
-    pop.style.left = left + 'px';
-}
-
-// Toggle a direction from inside the popover. Updates frame state, redraws
-// the canvas dimensions, and updates the trigger's badge in place — without
-// rebuilding the panel, so the popover stays open for multiple toggles.
-function toggleEdgeGapFromPopover(which) {
-    const idx = _edgeGapPopoverIdx;
-    if (idx === null) return;
-    const f = elevFrames[idx];
-    if (!f.distToggles) f.distToggles = { ceiling: false, floor: false, left: false, right: false };
-    f.distToggles[which] = !f.distToggles[which];
-    if (f.distToggles[which] && typeof dimVisibility !== 'undefined') {
-        dimVisibility.edgeGap = true;
-        saveDimVisibility();
-    }
-    drawElevAll();
-    pushHistory();
-    // Re-render the popover so its own active states refresh
-    renderEdgeGapPopover();
-    // Update the trigger button's badge in place
-    if (_edgeGapPopoverTrigger) {
-        const dt = f.distToggles;
-        const count = (dt.ceiling?1:0)+(dt.floor?1:0)+(dt.left?1:0)+(dt.right?1:0);
-        const oldBadge = _edgeGapPopoverTrigger.querySelector('.edge-gap-badge');
-        if (oldBadge) oldBadge.remove();
-        _edgeGapPopoverTrigger.classList.toggle('has-active', count > 0);
-        if (count > 0) {
-            const badge = document.createElement('span');
-            badge.className = 'edge-gap-badge';
-            badge.textContent = String(count);
-            _edgeGapPopoverTrigger.appendChild(badge);
-        }
-    }
-}
+// 21.39: the per-frame Edge gap popover is gone (Jordan: not needed). An old project's edge-gap
+// dims still draw (drawPerFrameDistanceDims) and a click on one removes it (hideDim).
 
 // Hover pairing + click-to-select highlight: panels and frames on the wall
 // stay visually paired. The highlight class is applied when:
@@ -54202,13 +54546,8 @@ function wireElevHoverPairing() {
     });
 }
 
-function toggleElevDimTarget(idx, targetLetter, e) {
-    e.stopPropagation(); const arr = elevFrames[idx].dimTo || [];
-    if (arr.includes(targetLetter)) elevFrames[idx].dimTo = arr.filter(l => l !== targetLetter);
-    else elevFrames[idx].dimTo.push(targetLetter);
-    initElevControls(); drawElevAll(); pushHistory();
-}
-
+// 21.39: the A B C spacing chips under each frame row are gone (Auto space pairs frames;
+// a spacing dim is removed by clicking it on the wall, hideDim), and so is their toggle.
 function toggleElevGroup(idx, e) { e.stopPropagation(); elevFrames[idx].isGrouped = !elevFrames[idx].isGrouped; initElevControls(); pushHistory(); }
 function removeElevFrame(idx, e) { e.stopPropagation(); elevFrames.splice(idx, 1); elevFrames.forEach((f, i) => f.letter = getElevLetter(i)); initElevControls(); drawElevAll(); recalculateDashboardQuantities(); pushHistory(); }
 function toggleElevActive(idx, e) { e.stopPropagation(); elevFrames[idx].active = !elevFrames[idx].active; initElevControls(); drawElevAll(); recalculateDashboardQuantities(); pushHistory(); }
@@ -56180,7 +56519,7 @@ const HELP_REFERENCE_DATA = [
             { title: '1. Build the floor plan', body: `<figure class="help-video"><video src="help/clips/01-floor-plan.webm" poster="help/clips/01-floor-plan.jpg" controls muted playsinline preload="none"></video><figcaption>Upload the client’s plan, pin a placement, draw its wall line, and make it a triptych from the frame presets. About 40 seconds.</figcaption></figure>` },
             { title: '2. Add the client elevation', body: `<figure class="help-video"><video src="help/clips/02-client-elevation.webm" poster="help/clips/02-client-elevation.jpg" controls muted playsinline preload="none"></video><figcaption>Add the client’s elevation sheet, crop what prints, scale it off a printed dimension, fit the art wall, then measure the art. About 70 seconds.</figcaption></figure>` },
             { title: '3. Spec a piece', body: `<figure class="help-video"><video src="help/clips/03-spec-a-piece.webm" poster="help/clips/03-spec-a-piece.jpg" controls muted playsinline preload="none"></video><figcaption>On the Frame Dashboard: the overall size, a moulding from the frame library, the mat (lock the four sides, set the width) and the artwork. The image code fills in from the file name. About 30 seconds.</figcaption></figure>` },
-            { title: '4. Lay out the wall', body: `<figure class="help-video"><video src="help/clips/04-lay-out-the-wall.webm" poster="help/clips/04-lay-out-the-wall.jpg" controls muted playsinline preload="none"></video><figcaption>On the Elevation: Align &amp; space for even gaps, Align to Hang Height and Center Group on Wall, the letter chips on the Art tab to dimension the gaps, then the Guides tab for frame sizes, spacing and the hang line. About 30 seconds.</figcaption></figure>` },
+            { title: '4. Lay out the wall', body: `<figure class="help-video"><video src="help/clips/04-lay-out-the-wall.webm" poster="help/clips/04-lay-out-the-wall.jpg" controls muted playsinline preload="none"></video><figcaption>On the Elevation: Align &amp; space for even gaps, Align to Hang Height and Center Group on Wall, Auto space to dimension the gaps, then the Guides tab for frame sizes, spacing and the hang line. About 30 seconds.</figcaption></figure>` },
             { title: '5. The Elevation, start to finish', body: `<figure class="help-video"><video src="help/clips/05-elevation-tour.webm" poster="help/clips/05-elevation-tour.jpg" controls muted playsinline preload="none"></video><figcaption>A blank wall and <b>+ Add frames</b>; spacing tips (Align &amp; space, hang height, centring, Auto space); every guide on the Guides tab and what it shows; dragging the figure and the dimensions clear of the art; a 7-piece salon hang with its gaps; the Wall, Context and Glass tabs; and Elevation settings. About 2 minutes, in chapters.</figcaption></figure>` },
             { title: '6. Deck Studio pages', body: `<figure class="help-video"><video src="help/clips/06-deck-pages.webm" poster="help/clips/06-deck-pages.jpg" controls muted playsinline preload="none"></video><figcaption>The four buttons (Project, Pages, Templates, Plans), editing text, moving a page, adding a page with <b>+</b> and making it Keywords, a dark page, <b>Group A/B/C</b>, an <b>Elevation breaker</b>, your own template category, then Include pages and the presentation type. About 80 seconds.</figcaption></figure>` },
             { title: '7. Preflight and Generate PDF', body: `<figure class="help-video"><video src="help/clips/07-preflight-pdf.webm" poster="help/clips/07-preflight-pdf.jpg" controls muted playsinline preload="none"></video><figcaption>Preflight's badge and list, <b>Page</b> to jump to a problem and fix it, run it again, then <b>Generate PDF</b> (which pages, and the quality), the preview, the file name and <b>Download</b>. About 50 seconds.</figcaption></figure>` },
@@ -56213,6 +56552,7 @@ const HELP_REFERENCE_DATA = [
         entries: [
             { title: 'The wall readout', body: `Select a frame on the wall and what it is reads in the bottom-left corner of the drawing: its code and letter, its size, its centre height above the floor and distance from the left, its frame, mat, location, title and artist. <strong>Change frame</strong> opens the frame library for it; <strong>Details</strong> opens it in Items, with a button there to come back. Select several and it shows how many, their letters and their overall size; select nothing and it shows the wall. It is never printed. In Deck Studio there is no piece panel: the spec page already prints the size and frame, Edit in Items under the code opens the rest, and pointing at the picture on the page shows <strong>Change frame</strong> and <strong>Replace image</strong> (<strong>Add image</strong> when there is none) right on it. Drop an image file on a piece to put it in that frame.` },
             { title: 'Walls and the rail', body: `Click a wall in the rail to open it and drag walls to reorder them. <strong>+ Add Wall</strong> asks which item code the wall is for: one that is not on a wall yet, or a new code of a type and frame set. Every wall belongs to a code, so none is left out of the deck. The &times; on a wall deletes it, and that can be undone.` },
+            { title: 'Fill from folder', body: `Starts a salon hang, or a whole project, from a folder of pictures you gathered (Unsplash, Pixabay, archives, past projects). Click <strong>Fill from folder</strong> on the Art tab (beside + Add frames) or the shuffle arrows in the tool dock, choose the folder (subfolders count), then <strong>Shuffle</strong>: every empty frame gets a different picture, on <strong>Every wall</strong> or <strong>This wall</strong>. Click Shuffle again for a new mix; Ctrl+Z steps back a roll. Option-drag (Alt) a frame onto another to swap just their pictures. <strong>Match shape</strong> puts portrait pictures in portrait frames. Shuffle only changes frames it filled: drop your own picture on a frame, or select frames and <strong>Keep selected</strong>, and they stay. <strong>Keep all</strong> makes every shuffled picture yours; <strong>Clear</strong> empties the frames still holding one. JPG, PNG, WebP and GIF; TIF and PSD are skipped. Chrome remembers the folder, so next time it opens with one click. On a spec page in Deck Studio, hover a picture for <strong>Shuffle</strong>, use <strong>Shuffle pictures on this page</strong> in the panel, or Option-drag one picture onto another to swap.` },
             { title: 'Linked images', body: `A picture dragged in from your files is <strong>linked</strong> to that file (Chrome and Edge). Export over the same file from Illustrator or Photoshop and, when you come back to Farmhand, it says the file changed and offers <strong>Update</strong>: the new picture goes in at the same size, crop and position. <strong>Links</strong> (in the Frame Dashboard's Edit menu) lists every picture as Up to date, Modified, Missing, Needs access or Not watched, with Update and Relink. After reopening a project the browser asks once more for access: Allow access in Links.` },
             { title: 'Measuring to the graphic', body: `With the measure tool or a free line out, a point near an edge in a wallcovering's picture (the bottom of a printed year, the side of a shape) snaps onto it and shows a <strong>magenta</strong> dot; a point near the edge of a frame or panel lands on that edge anywhere along it. So: click under the printed 1938, then on the top of the panel, for the gap between them. The reach is a few screen pixels: zoom in for finer picking. Hold <strong>Alt</strong> to place a point exactly where you click. A point on the graphic moves with it. <strong>Guide box</strong> (Lines menu) draws an empty to space things against; frames snap to its edges, level lines and centre lines. Any free line can be <strong>Guide only</strong>: on the wall, never printed.` },
             { title: 'Wall layers', body: `A wall is built up in three layers, bottom to top: <strong>Wallcovering</strong> (the printed graphic), <strong>Framed art</strong>, and <strong>On top</strong> (didactic panels, labels, signage). The wall, the PDF and the spec-page thumbnails all draw in that order. Each piece takes its product's layer; a <strong>Didactic Panel</strong> goes on top. Once a wall has more than one layer, the Art list is grouped by layer and clicking a piece's letter moves it to another layer.` },
@@ -56517,7 +56857,7 @@ The <strong>image size with bleed</strong> is worked out at RFI and never shown 
             },
             {
                 title: `What's new`,
-                body: `<strong>21.38</strong> <b>One piece, everywhere, and shorter install panels.</b> Editing a piece in Items now changes that same piece wherever it shows, instead of swapping in a fresh copy that the deck pages, the wall and the on-page buttons did not see (that is what made Change frame work only once). Any change while the Walls view is open now redraws the wall if it no longer matches, wherever the change came from. Install-guide pages get the breaker page's tidier panel: the sliders fold into <b>Sizes</b>, and Edit wall and Layout guides sit under <b>Wall</b> at the bottom. The breaker page's section is now called <b>Breaker page</b>, so it fits on one line. Loading a frame preset keeps the piece's plan pins and sourcing details.<br><br><strong>21.37</strong> <b>Every change shows up by itself.</b> A spec, install or breaker page in Deck Studio no longer waits for the eye button after an edit: the page you are on rebuilds on its own a moment after any change (the old picture stays up until the new one lands), and the page thumbnails follow. Rearranging frames on a wall now updates that wall's breaker, install and spec page thumbnails too; they used to keep showing the old layout. The eye button is still there to force a fresh render.<br><br><strong>21.36</strong> <b>Change frame on a wall updates the wall.</b> Select a frame on the Walls view, click Change frame in the corner readout and pick a moulding: the wall now redraws with the new frame straight away. It used to keep showing the old one until something else redrew the wall.<br><br><strong>21.35</strong> <b>Breaker pages are run from the breaker page, and its panel fits.</b> Select an elevation breaker page and its panel now starts with the <b>Elevation breaker page</b> switch: <b>This set only</b> or <b>Every set</b>, Elevation only and Skip on wallcovering / film, the same switch the spec page has. You used to have to go to the spec page after it to turn it off or change which sets get one. The spec page's switch has a <b>Go to breaker page</b> link. The rest of the panel is shorter: <b>Applies to: All breakers | This page</b> is one line, Number size and the width sliders fold into <b>Sizes</b>, and Edit wall, Print wall finish and Layout guides sit together under <b>Wall</b> at the bottom.<br><br><strong>21.34</strong> <b>Change frame works every time.</b> On a spec page, Change frame only worked once: a second pick did nothing, and the page could keep drawing the old moulding while Items and Frame Recommendations showed the new one. Every pick now lands, and the page, Items and the thumbnails all show the same frame.<br><br><strong>21.33</strong> <b>Lines are easier to grab, and the toolbar stays still.</b> On a layout page (the cover, say), the round handles at each end of a selected line or arrow now sit on top of everything, so you can drag an end to make the line longer or shorter even where a text box overlaps it. You used to have to hide the other text boxes first. A locked layer now lets clicks through to whatever is under it, the way a locked layer does in InDesign (it used to swallow them, so locking did not help). The row above the page (the text size buttons and the hint) keeps one height, so selecting a box no longer nudges the whole page down and back.<br><br><strong>21.32</strong> <b>Change frame on a deck page updates the page.</b> Picking a new moulding from Change frame on a spec page (or from the frame library while Deck Studio is open) now redraws the page with the new frame straight away. It used to keep the old frame on screen until you clicked the preview button.<br><br><strong>21.31</strong> <b>Dropping an image onto a deck page is instant.</b> The picture appears in the frame's opening the moment you let go, and the finished page replaces it about half a second later (it used to take a second and a half with nothing changing). The page also starts updating straight away instead of waiting a beat first.<br><br><strong>21.30</strong> <b>A long Contents page keeps its pages together, and the pages around it stay put.</b> When the contents runs onto a second or third page, those continued pages now always come straight after the first Contents page; another page placed after the contents (Master Floorplan, say) used to land between them. And when the contents fits on one page again (Even spacing, or fewer pages), a page you had placed after a continued page stays where it was instead of jumping to the end of the deck after Thank You. A deck already showing that (Master Floorplan stuck near the end) puts it back after the contents the next time it is opened.<br><br><strong>21.29</strong> <b>A breaker page's settings stay together.</b> On an elevation breaker page in Deck Studio, the panel now runs from the Elevation breaker page switch straight into its Elevation measurements &amp; notes (Layout, plan view, what shows on the page). Page appearance moved to the bottom; it used to sit between the switch and the layout.<br><br><strong>21.28</strong> <b>No more black flash while a page updates.</b> When a deck page redrew its wall drawing (dropping an image on an install or spec page, the preview button, a layout change), the whole screen went dark for a moment, longer on a big wall. The wall is drawn off screen while the page updates, and that hidden drawing was taking up the screen's width and pushing Deck Studio out of view. It now stays out of the way, so the page just updates in place.<br><br><strong>21.27</strong> <b>Apply a template to the page you just made.</b> The Template Library (the Templates button at the top of Deck Studio) now has <b>Apply to page 4</b> (whichever page you have selected) beside Add to deck, so a blank page made with + can be filled from the library. On an empty page it is the main button; on a page with content it asks before replacing it, and either way you land back on Pages with the page done. The library's big preview is drawn at its full size instead of squeezed into the left half. In the Pages view's Templates panel, the preview and its Apply to this page button no longer disappear when the window is resized or the page refreshes in the background.<br><br><strong>21.26</strong> <b>An image dropped on a spec page shows right away.</b> In Deck Studio, dropping a picture onto a frame on a spec or install page (or using its Add image / Replace image button) now redraws the page by itself, the same way dropping it on the frame in Items does. It used to keep the old picture and turn the preview button yellow until you clicked it.<br><br><strong>21.25</strong> <b>Copy wall says what it does.</b> The copy button next to the wall name now has a label that names its job: Copy wall on a normal wall, + Option on a catalogue mockup, Copy option on an art option. Clicking it asks what the copy is for, listing only what fits that wall: a layout variation (same pieces rearranged, quantities unchanged), the same art at another location (a second identical wall, each piece\u2019s quantity goes up by one), or catalogue options. On a catalogue wall it offers another art option, an empty image set, or the full list of layouts and frame sets. Each choice says what happens to item codes and quantities.<br><br><strong>21.24</strong> <b>One Settings window, one size.</b> Settings stays the same size as you go through Units, Frame effects, Elevations and Display, instead of jumping with each tab. The Elevations tab now holds the elevation settings themselves (dimensions, image codes, wireframe letters, hang height and baseboard, the scale figure, grid, snap and nudge) instead of a button that opened a second window. The gear in Layout Guides opens Settings on that tab.<br><br><strong>21.23</strong> <b>Display size leaves the frame preview and the Workbench alone.</b> At Large or Larger (Settings, Display), the frame preview on Items was drawn too big for its box, so it looked zoomed in and cut off; it now shows the whole frame at its usual size. The Workbench on Deck Studio\u2019s Project tab also stays at its usual size, so the sample page and its numbered list are no longer cramped. The panels, buttons and text around them still get bigger.<br><br><strong>21.22</strong> <b>The install guide and catalogue panels fit on one screen.</b> On an install page, a catalogue placement page and a catalogue spec page, every control is now in view without scrolling. Sliders, Detail pages and Close-up pages sit on one line with their labels, and Show on this page folds to one line saying how many things are off, like Installation notes. A placement page no longer repeats Long wall and Share a page with, which only change the spec page; they are still on the spec page. Explanations that took two lines (the placeholder note under Text boxes, the Elevation breaker heading) are on their ? instead. Nothing was removed.<br><br><strong>21.21</strong> <b>Timeline date menus that behave.</b> The date under a stage is now a button: click it for TBD, the next quarters and the next months, or Type a date for anything else. What happens has a small arrow beside it with the quick picks (the stage\u2019s approvals, then the usual milestones), and you can still type your own. Both used the browser\u2019s suggestion list, which only showed entries matching what was already in the field, so a date reading TBD offered nothing else.<br><br><strong>21.20</strong> <b>Names under the icons, and quick picks for what happens.</b> The Deck Studio tabs (Project, Pages, Templates, Plans) and the Settings tabs (Units, Frame effects, Elevations, Display) now say what they are under their icons. On the Process &amp; Timeline page, What happens has a list to pick from: the stage\u2019s own approvals first, then Kick-off meeting, Site visit, Client review, Installation and the other usual milestones. A new date still starts as TBD.<br><br><strong>21.19</strong> <b>A shorter Process &amp; Timeline panel, and dates you can see how to add.</b> The panel fits on one screen: each stage is one compact card, and the type settings fold into Style and type. Dates under stages is now a switch: turn it on and every stage gets a date field with a list of choices (TBD, the next quarters and months) and an optional line for what happens, and the page shows TBD where a date still needs filling in. Preflight flags any date still reading TBD. Off hides the dates without losing them.<br><br><strong>21.18</strong> <b>Help names the buttons as they are.</b> Trace a client elevation now describes + Add client sheet and Edit crop, scale &amp; wall (it still said + Add client elevation and Place), and window film says Split per window panel. A check now fails on any button Help names that the app does not have. For scripted decks, FRAME_API.addItem takes product as well as category, and a wrong option comes back as an error instead of quietly making Framed Art.<br><br><strong>21.17</strong> <b>The tour opens the frame library too.</b> After Choosing the frame, the tour shows the library itself (search, filters, groupings, vendors) and closes it when you move on. Nothing is picked while the tour is open.<br><br><strong>21.16</strong> <b>The tour opens the frame set picker.</b> After the Frame sets stop, the tour shows the picker itself (sets, salon hangs and the client hangs) and closes it again when you move on. It is only shown, so nothing is picked.<br><br><strong>21.15</strong> <b>Push to Wall is gone from Items.</b> To hang a code, use + Add Wall (it asks which code) or Add frames on a wall. A wallcovering or window film hung with + Add Wall gets its own EGD wall sized to the graphic, and a wallcovering fills it, the way Push to Wall\u2019s New elevation for this graphic did.<br><br><strong>21.14</strong> <b>The tour shows more of the buttons.</b> New stops for opening the frame library, frame sets, the type square, the Move or change menu and the wall line pen on the floorplan Items list.<br><br><strong>21.13</strong> <b>No more missing-font errors on load.</b> FARMHAND stopped asking for two font files it does not have (Druk Medium, which Farmboy is not licensed for, and a Messina bold italic file). Headings and text look exactly the same: they already used Druk Bold and Messina Bold.<br><br><strong>21.12</strong> <b>Footer and branding moved under the Workbench.</b> The studio logo, client logo and copyright line now sit side by side under the sample page, so the settings on the left fit without scrolling. The sample page also has its right-hand edge back.<br><br><strong>21.11</strong> <b>Page previews stand out in the light theme.</b> The Workbench page, the template preview and the page rail thumbnails have a darker edge and a soft shadow, so a white page no longer disappears into the white panel behind it. The dark theme is unchanged.<br><br><strong>21.10</strong> <b>A cleaner look, in line with the Farmboy site and the Ford catalogue.</b> The dark theme is ink and paper now: one emphasis instead of blue buttons and violet tabs, so a selected tab, switch or option reads as paper-white with dark text. Inputs and buttons are outlines rather than filled grey boxes, corners are square, and section headings are small spaced capitals on a thin rule (Druk stays for the view tabs and big names). The drawing, the deck pages and every PDF are unchanged. The light theme gets the same corners and headings.<br><br><strong>21.09</strong> <b>Selecting a frame no longer fills the side panel.</b> What you select reads quietly in the bottom-left corner of the drawing instead, like the statistics in Blender: one frame shows its code, letter, size, centre height above the floor, distance from the left, frame, mat, location, title and artist, with <b>Change frame</b> and <b>Details</b> (Items, with a button back); several show how many, their letters and their overall size; nothing selected shows the wall's size and how many frames are on it. It never prints. Sizes, location, title and artist are edited in Items, under Details.<br><br><strong>21.08</strong> <b>Guides tab, tidied.</b> The <b>Show</b> on the Layout Guides switch is bigger and easier to read. <b>Tight gaps: Leader | Dashed</b> is two small buttons instead of a bar across the panel. <b>Typical gap</b> moved to <b>This wall</b>, where it belongs (it is that wall's setting), with Leave matching gaps unlabelled under it and a line saying what it is doing: what the page note will say, and that gaps of that size have no number. The empty box no longer shows a grey 3 that looked like a value.<br><br><strong>21.07</strong> <b>Build accurate page works again on every page.</b> On a page other than a spec page (Process / Timeline, a breaker, the cover) it finished the picture and then showed Farmhand hit an error, from a slip in 21.06. Fixed.<br><br><strong>21.06</strong> <b>A spec page's panel fits on one screen.</b> The controls sit in three groups that say what they reach: <b>On this page</b> (Show on page, Long wall drawing, Add text box), <b>Pages</b> (the elevation breaker, Share a page with) and <b>Whole deck</b> (the deck's layout and units). Point at a setting under On this page and the part of the page it changes is outlined, so you can see what it does before you click. The piece card is gone from Deck Studio: the page already prints the size and frame, and Edit in Items, on the line under the code, opens everything else. <b>The elevation breaker is an on/off switch</b>, like Show on the Elevation guides; turned on, it says This piece only or Every set, with Elevation only and the wallcovering / window film option under it. <b>Revert to live preview is gone</b>: the page you see is already the live render, so it did nothing.<br><br><strong>21.05</strong> <b>Change it on the page.</b> On a spec page, point at the picture and <b>Change frame</b> and <b>Replace image</b> (<b>Add image</b> when it has none) come up right on it; drop an image file on a piece to put it in that frame. The piece panel on the right is shorter for it: no width and height (the page prints them) and no frame row. <b>One elevation breaker control.</b> A spec page had two tick boxes for breakers, one for this piece and one for the whole deck, with nearly the same words. They are one row now: <b>Elevation breaker page: Off, This piece, Every set</b>, with Elevation only and the wallcovering / window film option under it. <b>No flash while a page updates.</b> A change used to blank the page for a moment two or three times while it redrew; the picture on screen now stays up until the new one is ready.<br><br><strong>21.04</strong> <b>The workbench fits on one screen.</b> The page and its numbered list now sit side by side, so every number on the page and what it means are in view together, and the workbench stays put while you scroll the settings on the left. Point at a number anywhere (on the page, in the list, or on a setting on the left) and the same number lights on the page. Style and How it connects are buttons at the top of the workbench instead of sections stacked above the page. On a narrow window the list sits under the page.<br><br><strong>21.03</strong> <b>The workbench looks like the real thing.</b> Every page on the Project tab's workbench is now drawn on one sample project instead of grey blocks: a five-piece salon wall (ART.001 A to E) framed in real library mouldings (Michelangelo black, walnut and gold leaf), with sample paintings, hung in the lobby of a sample floor plan. Spec and group pages show the real frame corner and profile photos, the wall thumbnail and the plan crop with its red box. The breaker and install guide show the wall with its dimensions, letters, notes, legend and plan; the floorplan page shows pins, wall lines and the key; the frames page lists six library frames even when your project has none, and steps through 1, 2, 3 and 4 columns so you can see what the Columns setting does (it never changes your deck). <b>How the pages connect</b> explains where each page gets its content: <b>Items</b> (sizes, frames, mats, images) feeds the spec, group and frames pages, <b>Walls</b> feeds the breakers, install guide and every Elevation thumbnail, and <b>Floorplan pins</b> feed the floorplan page and every Floorplan thumbnail, one pin per placement (a set's pieces, and its options, share one). Point at one to light its numbers on the page; click to go there. The tags now sit on the part they describe, and a tab is dimmed when your deck has none of that page.<br><br><strong>21.02</strong> <b>The Project tab is a workbench.</b> The right side no longer repeats your pages one at a time. <b>Style at a glance</b> shows titles, subheadings, body, captions and spec text in their real face, size and colour, and changes as you change Type defaults. <b>Automated pages</b> has a tab for each page Farmhand builds for you: Spec page, Group A/B/C, Elevation breaker, Install guide, Floorplan and Frames. Each is drawn large with numbered tags on it, and the same numbers sit on the settings on the left (1 Type defaults, 2 Footer and branding, 3 Units, 4 Spec pages, 5 Frame effects; 6 is the page's own panel and 7 the wall's Guides). Point at a tag to light its line under <b>What shapes this page</b>; click it, or Show, to jump to that setting. Spec and group pages are drawn on a sample piece so every part shows, even on an empty project. A page your deck does not have yet is dimmed and says how to get one; an install or breaker page shows its picture from the Pages tab, or a sketch until it has one. Hand-made pages (cover, narrative, thank you) are on the Pages tab.<br><br><strong>21.01</strong> <b>A tidier screen.</b> <b>The views are Deck, Items and Walls</b> (Items is the Frame Dashboard, Walls the Elevation view; the tips say so). <b>Per piece, Group A/B/C and Install guide moved to the Project tab</b>, under Presentation type, as Spec pages; a page's panel says which in one line with <b>Change</b>. On breaker and install pages there is <b>one</b> Apply changes to (the notes had a second), reading All breaker pages on a breaker, and <b>Installation notes fold to one line</b> saying how many are on. Tick boxes in Deck Studio's panel read as normal sentences instead of clipped capitals, and Show on this page is one column. <b>A frame row on the Walls tab</b> shows its letter, code and switch; the six action icons come up when you point at the row or select the frame (always shown on a touch screen). <b>The next step sits in the header</b> instead of over the page. <b>Typical gap</b> in Layout Guides, Dimensions: set the gap most pieces share and tick <b>Leave matching gaps unlabelled</b>; those gaps lose their numbers, any other gap keeps its own, and the page prints Typical spacing between frames is 3 inches unless dimensioned otherwise. The right panel's tabs now say <b>Page</b>, <b>Templates</b> and <b>Layers</b>.<br><br><strong>21.00</strong> <b>Layouts as an overview, and no flash while a page updates.</b> The breaker page's Layout is a dropdown again; the eight picture buttons from 20.97 are now a read-only sheet behind <b>See all layouts</b> beside it: a sketch of every arrangement (the drawing alone, with a legend, with the plan, notes left or right, a full install sheet, full width), the controls that make each one, and the one this page uses marked. The layout setting that turned notes off is gone with the buttons (a page can still leave deck notes off under This page). A page that is redrawing after a change keeps showing its last picture until the new one is ready, instead of flashing the outline, a blurred thumbnail or Updating this elevation drawing.<br><br><strong>20.99</strong> <b>Leader or dashed, your pick.</b> A spacing number too big for its gap can go on a thin leader (the line stays in the gap) or <b>dashed</b> (the line moves out past the pieces, with dashed lines back to them). <b>Tight gaps: Leader | Dashed</b> in Layout Guides, Dimensions, converts every number on the wall. Select a number and a Leader | Dashed switch under it changes just that one, so a wall can mix them; the panel says how many are set by hand. Dashed lines are placed before any leader, so a leader no longer takes the space a dashed line needed, and a gap between two stacked pieces, with no clean dashed spot, keeps its leader unless you set it dashed yourself. Reset dimension positions clears the per-number choices.<br><br><strong>20.98</strong> <b>Done no longer leaves the page small.</b> Coming back from editing a wall could show the deck page at a small fixed size until you pressed the preview button: the page was sized while Deck Studio was still hidden. The page now re-fits whenever the space around it changes, not only when the window is resized.<br><br><strong>20.97</strong> <b>A breaker page shows what it can be.</b> The breaker page's Layout dropdown is now <b>Page layout</b>: a small picture of each arrangement, so you can see where things go before picking. The drawing alone, + Legend, + Plan, Legend + plan, Notes left, Notes right, Full sheet (legend, notes and plan) and Full width. Click one and the page takes it; the legend, plan and note controls below still fine-tune. A layout without notes leaves them off that page without unticking them; one with notes, on a deck with none ticked, adds the hang-height and verify-on-site notes. Also fixed: changing a setting on a breaker or install page could leave it reading Updating this elevation drawing until you clicked away; it now redraws in place.<br><br><strong>20.96</strong> <b>Settings tabs are icons.</b> Units, Frame effects, Elevations and Display in Settings are now a ruler, a shadowed frame, a wall and a screen. Hover one for its name.<br><br><strong>20.95</strong> <b>The view tabs are a switcher.</b> Now that a wall can be edited from its deck page and a piece from wherever it is selected, the tabs along the top are just which job you are on: slimmer, with no dividers, and a key away. <b>Alt+1</b> Deck, <b>Alt+2</b> Frame Dashboard, <b>Alt+3</b> Elevation (also in the keyboard shortcuts list).<br><br><strong>20.94</strong> <b>Everyday fields first.</b> The Frame Dashboard opens on the fields used every day: code, image code, level, product, location, size, frame width, frame and mats. Quantity, sector, frame depth, rabbet, opening, bleed, print file, hardware and notes are one click away under <b>Show all fields</b> (also in Settings, Display), remembered on this computer. Nothing is removed: the hidden fields still fill in and still print. The Guides tab's <b>Heights from</b> row waits behind the same switch.<br><br><strong>20.93</strong> <b>Edit a piece where you see it.</b> Select one frame on a wall and its piece shows at the top of the Elevation side panel: width, height, location, title, artist and frame. Type a size and the frame changes on the wall; <b>Change frame</b> opens the frame library for it without leaving the wall. On a one-piece spec page the same panel leads Deck Studio's Page tab, and the page redraws as you change it. <b>All details in the Frame Dashboard</b> opens the rest, with a button there to come straight back.<br><br><strong>20.92</strong> <b>Edit a wall from the deck page.</b> In Deck Studio, double-click an empty part of the drawing on a breaker or install page (or click the small elevation on a spec page) and the wall opens full size right there: the view tabs and wall list step aside, and a bar under the wall says which wall and which page you are editing. Move frames, dimensions, anything; <b>Done</b> brings you back to the same page, redrawn with the change. A single click on the drawing still selects and draws as before.<br><br><strong>20.91</strong> <b>Bigger buttons and text.</b> Settings (the gear in the header) has a <b>Display</b> tab: Normal, Large or Larger makes the panels, buttons, tabs, dialogs and text bigger on this computer. The walls, deck pages and PDFs are not touched, so a bigger screen never changes a drawing. The header shrinks back just enough to fit a narrow window.<br><br><strong>20.90</strong> <b>Dimension numbers stay off the art.</b> When a spacing number is too big for its gap (a 2" gap in a stack), the dimension line now stays in the gap and only the number moves, on a thin leader, the way AutoCAD and Revit do it. The leader runs out through the gap and, when frames sit close on both sides, turns once in the space between them to reach open wall. Drag the number with its arrows and the leader follows; F mirrors it to the other side. Extension lines and leaders are now broken where they cross a frame, so a dimension pulled past a piece no longer strikes through it. The number's hover tip is shorter, so it no longer covers the number beside it. Reset dimension positions puts numbers back where the drawing places them.<br><br><strong>20.89</strong> <b>Layout Guides, tidied.</b> Showing or hiding every guide is a <b>Show</b> switch on the Layout Guides header, and <b>G</b> flips it; it was a bright bar reading My guides off. <b>Reset dimension positions</b> is a small reset icon on the Dimensions row, and says so when it has run. The This wall tick boxes (Baseboard, Hang height, Wall centre line) are no longer in capitals. Nothing in a saved project changes.<br><br><strong>20.88</strong> <b>Auto space is a tile.</b> It sits with the other Dimensions buttons at the same size instead of a long bar across the panel. A dashed edge marks it as a one-off action rather than a show/hide, and its caption reads Clear spacing once a wall has spacing.<br><br><strong>20.87</strong> <b>Type a gap, and a tape measure.</b> Double-click a spacing or edge-gap number on the wall and type the size you want: the frame on the far side moves to make it so, the way SketchUp and Revit let you type a distance instead of dragging until the number reads right. Grouped or selected frames move together. Inches, feet and inches (1'6"), fractions (3 1/2) and a typed unit (10cm) all work. New <b>Tape</b> tool (<b>T</b>, in the tool bar under Measure): click two points to read the distance across, up or down, and direct, without drawing a line; it snaps like Measure and never prints.<br><br><strong>20.86</strong> <b>Layout Guides, trimmed.</b> Lines and Free lines are one <b>Lines</b> button that shows or hides every line you drew (measurement lines and free lines, CL and level lines). <b>Auto space</b> is a labelled button under the Dimensions tiles, since it adds or clears spacing rather than showing it, and it says which it will do. <b>EQ</b> on spacing moved to Elevation settings (the gear), as a tick box under Dimensions. Grid and Centers are in a <b>Drafting aids</b> group that starts folded. One <b>My guides</b> switch hides every guide and brings back exactly the ones you had on; All on / off is gone, since it also lit the grid, centres and outlines. Nothing in a saved project changes.<br><br><strong>20.85</strong> <b>Sourced Object is its own product.</b> It used to draw and spec as Framed Art. Now it has a width, a height and a <b>Depth</b>, <b>Hardware (custom)</b>, and no frame, mat, glass, mount, backing or bleed; its spec reads Application, Hardware and Overall Dimensions (W x H x D). On a wall, and in every export, it is a dashed outline until a photo of the object is dropped on it. A <b>Sourcing</b> panel follows the studio's FSO tracker: Source (approved shops suggested), Purchasing link with an Open button, Lead time, Cost each (the same quote Production prices with), In stock (under 10, or fewer than the walls need, is flagged) and Alternatives. Preflight lists an object with no link or no cost, and the Production pack's Purchases sheet now uses the tracker's columns with the design half filled in. Also: nine em dashes written as HTML entities are gone from option text and tooltips.<br><br><strong>20.84</strong> <b>Sixteenths stay sixteenths, and Continue keeps your units.</b> Sizes were rounded to three decimals as they were stored, so a 13/16" rabbet became 0.813 the moment a frame was picked, and a 24-1/16" piece became 24.063 the next time anything on it was edited. They are kept exactly now, and a project with values the old rounding changed is put back when it opens. <b>Continue</b>, a restored version and undo now bring back the units the numbers were in: a centimetre project used to come back reading its sizes as inches. The Project Code example no longer runs out of its box.<br><br><strong>20.83</strong> <b>Leftover code cleared out.</b> 82 functions nothing in the app could reach any more are gone (about 800 lines): the old + LAYOUT and + SET buttons' chooser (options are made in Deck Studio), the toolbar fit and align menus, the dimension drag handles from before the current ones, and thin wrappers left by earlier redesigns. Nothing you can click changes. A new check fails the build if a function is left with no caller.<br><br><strong>20.82</strong> <b>Works with no signal, everywhere.</b> Elevation PNG export, the Oswald display type and the scale figure no longer download from the internet: they ship with the app and are kept on the device, so PNG export works on a site with no signal the first time. Prompts, tooltips and Preflight messages lose their long dashes. Tidy-up: a duplicate JSZip copy is gone, npm test runs the suite, and the README says what the app is.<br><br><strong>20.81</strong> <b>Project folders on your computer, filed like Dropbox.</b> <b>Set up my work folder</b> (once) finds or makes 00 ACTIVE PROJECTS in Documents or wherever you pick. <b>New project folder</b> takes the client and project folder names from Dropbox and optional levels (01-04, with ARTWORK and EGD folders if you want them) and builds the studio template, showing every folder as new or already there before Create. Existing folders are reused, even with slightly different names, and nothing is replaced. Pick an existing client or project folder to start from there. Farmhand <b>never writes into Dropbox</b> and refuses a folder that looks like it. New project also asks for the <b>Job code</b> (like BEYE-HILT-WAIL-2024, filled into the Project code so PDF names come out right). Choose a level to save into and the project is saved in its 06. FARMHAND, and deck PDFs go to its 01. PDF. Chrome and Edge on Mac and Windows; Safari downloads the folders as a zip.<br><br>
+                body: `<strong>21.45</strong> <b>Shuffle and swap on spec pages, and the swap explains itself.</b> In Deck Studio, hover a picture on a spec page for a new <b>Shuffle</b> button (a different picture from your Fill from folder folder), or use <b>Shuffle pictures on this page</b> in the panel. Hold Option (Alt) and drag one picture onto another on the page to swap them, as on the wall. The wall's corner readout and the spec page panel now say Option-drag swaps pictures, and the first shuffle shows a one-time tip.<br><br><strong>21.44</strong> <b>Drag just the picture.</b> On the Walls view, hold <b>Option</b> (Alt on Windows) and drag a frame: the frame stays where it is and a small copy of its picture follows the pointer. Let go over another frame to swap the two pictures. A plain drag still moves frames.<br><br><strong>21.43</strong> <b>Swap pictures, remove artwork, and a Clear that works.</b> On the Walls view, drag a frame and let go over another: the two trade pictures (the other frame lights up first) and the one you dragged goes back to its spot. Select frames and click <b>Remove artwork</b> in the corner readout (or <b>Remove selected</b> in Fill from folder) to empty them; a picture you placed yourself goes to Art on hold. In Fill from folder, <b>Clear</b> now empties every picture from the folder on the walls you chose, including ones you kept (it used to skip kept pictures, so after Keep it seemed to do nothing). Pictures you dropped in yourself always stay.<br><br><strong>21.42</strong> <b>Fill from folder is easier to find.</b> It now has a labelled button beside <b>+ Add frames</b> on the Walls view's Art tab, and its dock button shows shuffle arrows instead of a folder that read as something else.<br><br><strong>21.41</strong> <b>Fill from folder.</b> Gather pictures in a folder (Unsplash, Pixabay, archives, other projects), then on the Walls view click <b>Fill from folder</b> in the tool dock, choose the folder and press <b>Shuffle</b>: every empty frame on every wall gets a different picture, portrait pictures in portrait frames. Press Shuffle again and again for a new mix (Ctrl+Z steps back a roll). Drop your own picture on a frame, or select frames and press <b>Keep selected</b>, and Shuffle leaves them alone, so you can curate from the base it gives you. <b>This wall</b> fills just the wall you are on.<br><br><strong>21.40</strong> <b>The trimmed frame row loads everywhere.</b> 21.39's shorter frame row could show the old Wall Align and Edge icons under the new header, because a browser kept its first copy of 21.39. A new version number makes every browser fetch the new row. Show, Move, Edit, Duplicate and Delete line up under their headings.<br><br><strong>21.39</strong> <b>A shorter frame list on the Walls view.</b> The A B C chips under each frame row are gone: they set spacing by hand, one pair at a time, and Auto space does that now. To drop a single spacing dimension, click it on the wall. The row also loses its <b>Wall Align</b> buttons (Align &amp; space does hang height and centring) and its <b>Edge</b> button, and Guides loses the <b>Edge gap</b> tile. The row's icons (show, move, edit, duplicate, delete) now always show instead of waiting for the pointer. A wall that already had edge-gap dimensions keeps them; click one on the wall to remove it.<br><br><strong>21.38</strong> <b>One piece, everywhere, and shorter install panels.</b> Editing a piece in Items now changes that same piece wherever it shows, instead of swapping in a fresh copy that the deck pages, the wall and the on-page buttons did not see (that is what made Change frame work only once). Any change while the Walls view is open now redraws the wall if it no longer matches, wherever the change came from. Install-guide pages get the breaker page's tidier panel: the sliders fold into <b>Sizes</b>, and Edit wall and Layout guides sit under <b>Wall</b> at the bottom. The breaker page's section is now called <b>Breaker page</b>, so it fits on one line. Loading a frame preset keeps the piece's plan pins and sourcing details.<br><br><strong>21.37</strong> <b>Every change shows up by itself.</b> A spec, install or breaker page in Deck Studio no longer waits for the eye button after an edit: the page you are on rebuilds on its own a moment after any change (the old picture stays up until the new one lands), and the page thumbnails follow. Rearranging frames on a wall now updates that wall's breaker, install and spec page thumbnails too; they used to keep showing the old layout. The eye button is still there to force a fresh render.<br><br><strong>21.36</strong> <b>Change frame on a wall updates the wall.</b> Select a frame on the Walls view, click Change frame in the corner readout and pick a moulding: the wall now redraws with the new frame straight away. It used to keep showing the old one until something else redrew the wall.<br><br><strong>21.35</strong> <b>Breaker pages are run from the breaker page, and its panel fits.</b> Select an elevation breaker page and its panel now starts with the <b>Elevation breaker page</b> switch: <b>This set only</b> or <b>Every set</b>, Elevation only and Skip on wallcovering / film, the same switch the spec page has. You used to have to go to the spec page after it to turn it off or change which sets get one. The spec page's switch has a <b>Go to breaker page</b> link. The rest of the panel is shorter: <b>Applies to: All breakers | This page</b> is one line, Number size and the width sliders fold into <b>Sizes</b>, and Edit wall, Print wall finish and Layout guides sit together under <b>Wall</b> at the bottom.<br><br><strong>21.34</strong> <b>Change frame works every time.</b> On a spec page, Change frame only worked once: a second pick did nothing, and the page could keep drawing the old moulding while Items and Frame Recommendations showed the new one. Every pick now lands, and the page, Items and the thumbnails all show the same frame.<br><br><strong>21.33</strong> <b>Lines are easier to grab, and the toolbar stays still.</b> On a layout page (the cover, say), the round handles at each end of a selected line or arrow now sit on top of everything, so you can drag an end to make the line longer or shorter even where a text box overlaps it. You used to have to hide the other text boxes first. A locked layer now lets clicks through to whatever is under it, the way a locked layer does in InDesign (it used to swallow them, so locking did not help). The row above the page (the text size buttons and the hint) keeps one height, so selecting a box no longer nudges the whole page down and back.<br><br><strong>21.32</strong> <b>Change frame on a deck page updates the page.</b> Picking a new moulding from Change frame on a spec page (or from the frame library while Deck Studio is open) now redraws the page with the new frame straight away. It used to keep the old frame on screen until you clicked the preview button.<br><br><strong>21.31</strong> <b>Dropping an image onto a deck page is instant.</b> The picture appears in the frame's opening the moment you let go, and the finished page replaces it about half a second later (it used to take a second and a half with nothing changing). The page also starts updating straight away instead of waiting a beat first.<br><br><strong>21.30</strong> <b>A long Contents page keeps its pages together, and the pages around it stay put.</b> When the contents runs onto a second or third page, those continued pages now always come straight after the first Contents page; another page placed after the contents (Master Floorplan, say) used to land between them. And when the contents fits on one page again (Even spacing, or fewer pages), a page you had placed after a continued page stays where it was instead of jumping to the end of the deck after Thank You. A deck already showing that (Master Floorplan stuck near the end) puts it back after the contents the next time it is opened.<br><br><strong>21.29</strong> <b>A breaker page's settings stay together.</b> On an elevation breaker page in Deck Studio, the panel now runs from the Elevation breaker page switch straight into its Elevation measurements &amp; notes (Layout, plan view, what shows on the page). Page appearance moved to the bottom; it used to sit between the switch and the layout.<br><br><strong>21.28</strong> <b>No more black flash while a page updates.</b> When a deck page redrew its wall drawing (dropping an image on an install or spec page, the preview button, a layout change), the whole screen went dark for a moment, longer on a big wall. The wall is drawn off screen while the page updates, and that hidden drawing was taking up the screen's width and pushing Deck Studio out of view. It now stays out of the way, so the page just updates in place.<br><br><strong>21.27</strong> <b>Apply a template to the page you just made.</b> The Template Library (the Templates button at the top of Deck Studio) now has <b>Apply to page 4</b> (whichever page you have selected) beside Add to deck, so a blank page made with + can be filled from the library. On an empty page it is the main button; on a page with content it asks before replacing it, and either way you land back on Pages with the page done. The library's big preview is drawn at its full size instead of squeezed into the left half. In the Pages view's Templates panel, the preview and its Apply to this page button no longer disappear when the window is resized or the page refreshes in the background.<br><br><strong>21.26</strong> <b>An image dropped on a spec page shows right away.</b> In Deck Studio, dropping a picture onto a frame on a spec or install page (or using its Add image / Replace image button) now redraws the page by itself, the same way dropping it on the frame in Items does. It used to keep the old picture and turn the preview button yellow until you clicked it.<br><br><strong>21.25</strong> <b>Copy wall says what it does.</b> The copy button next to the wall name now has a label that names its job: Copy wall on a normal wall, + Option on a catalogue mockup, Copy option on an art option. Clicking it asks what the copy is for, listing only what fits that wall: a layout variation (same pieces rearranged, quantities unchanged), the same art at another location (a second identical wall, each piece\u2019s quantity goes up by one), or catalogue options. On a catalogue wall it offers another art option, an empty image set, or the full list of layouts and frame sets. Each choice says what happens to item codes and quantities.<br><br><strong>21.24</strong> <b>One Settings window, one size.</b> Settings stays the same size as you go through Units, Frame effects, Elevations and Display, instead of jumping with each tab. The Elevations tab now holds the elevation settings themselves (dimensions, image codes, wireframe letters, hang height and baseboard, the scale figure, grid, snap and nudge) instead of a button that opened a second window. The gear in Layout Guides opens Settings on that tab.<br><br><strong>21.23</strong> <b>Display size leaves the frame preview and the Workbench alone.</b> At Large or Larger (Settings, Display), the frame preview on Items was drawn too big for its box, so it looked zoomed in and cut off; it now shows the whole frame at its usual size. The Workbench on Deck Studio\u2019s Project tab also stays at its usual size, so the sample page and its numbered list are no longer cramped. The panels, buttons and text around them still get bigger.<br><br><strong>21.22</strong> <b>The install guide and catalogue panels fit on one screen.</b> On an install page, a catalogue placement page and a catalogue spec page, every control is now in view without scrolling. Sliders, Detail pages and Close-up pages sit on one line with their labels, and Show on this page folds to one line saying how many things are off, like Installation notes. A placement page no longer repeats Long wall and Share a page with, which only change the spec page; they are still on the spec page. Explanations that took two lines (the placeholder note under Text boxes, the Elevation breaker heading) are on their ? instead. Nothing was removed.<br><br><strong>21.21</strong> <b>Timeline date menus that behave.</b> The date under a stage is now a button: click it for TBD, the next quarters and the next months, or Type a date for anything else. What happens has a small arrow beside it with the quick picks (the stage\u2019s approvals, then the usual milestones), and you can still type your own. Both used the browser\u2019s suggestion list, which only showed entries matching what was already in the field, so a date reading TBD offered nothing else.<br><br><strong>21.20</strong> <b>Names under the icons, and quick picks for what happens.</b> The Deck Studio tabs (Project, Pages, Templates, Plans) and the Settings tabs (Units, Frame effects, Elevations, Display) now say what they are under their icons. On the Process &amp; Timeline page, What happens has a list to pick from: the stage\u2019s own approvals first, then Kick-off meeting, Site visit, Client review, Installation and the other usual milestones. A new date still starts as TBD.<br><br><strong>21.19</strong> <b>A shorter Process &amp; Timeline panel, and dates you can see how to add.</b> The panel fits on one screen: each stage is one compact card, and the type settings fold into Style and type. Dates under stages is now a switch: turn it on and every stage gets a date field with a list of choices (TBD, the next quarters and months) and an optional line for what happens, and the page shows TBD where a date still needs filling in. Preflight flags any date still reading TBD. Off hides the dates without losing them.<br><br><strong>21.18</strong> <b>Help names the buttons as they are.</b> Trace a client elevation now describes + Add client sheet and Edit crop, scale &amp; wall (it still said + Add client elevation and Place), and window film says Split per window panel. A check now fails on any button Help names that the app does not have. For scripted decks, FRAME_API.addItem takes product as well as category, and a wrong option comes back as an error instead of quietly making Framed Art.<br><br><strong>21.17</strong> <b>The tour opens the frame library too.</b> After Choosing the frame, the tour shows the library itself (search, filters, groupings, vendors) and closes it when you move on. Nothing is picked while the tour is open.<br><br><strong>21.16</strong> <b>The tour opens the frame set picker.</b> After the Frame sets stop, the tour shows the picker itself (sets, salon hangs and the client hangs) and closes it again when you move on. It is only shown, so nothing is picked.<br><br><strong>21.15</strong> <b>Push to Wall is gone from Items.</b> To hang a code, use + Add Wall (it asks which code) or Add frames on a wall. A wallcovering or window film hung with + Add Wall gets its own EGD wall sized to the graphic, and a wallcovering fills it, the way Push to Wall\u2019s New elevation for this graphic did.<br><br><strong>21.14</strong> <b>The tour shows more of the buttons.</b> New stops for opening the frame library, frame sets, the type square, the Move or change menu and the wall line pen on the floorplan Items list.<br><br><strong>21.13</strong> <b>No more missing-font errors on load.</b> FARMHAND stopped asking for two font files it does not have (Druk Medium, which Farmboy is not licensed for, and a Messina bold italic file). Headings and text look exactly the same: they already used Druk Bold and Messina Bold.<br><br><strong>21.12</strong> <b>Footer and branding moved under the Workbench.</b> The studio logo, client logo and copyright line now sit side by side under the sample page, so the settings on the left fit without scrolling. The sample page also has its right-hand edge back.<br><br><strong>21.11</strong> <b>Page previews stand out in the light theme.</b> The Workbench page, the template preview and the page rail thumbnails have a darker edge and a soft shadow, so a white page no longer disappears into the white panel behind it. The dark theme is unchanged.<br><br><strong>21.10</strong> <b>A cleaner look, in line with the Farmboy site and the Ford catalogue.</b> The dark theme is ink and paper now: one emphasis instead of blue buttons and violet tabs, so a selected tab, switch or option reads as paper-white with dark text. Inputs and buttons are outlines rather than filled grey boxes, corners are square, and section headings are small spaced capitals on a thin rule (Druk stays for the view tabs and big names). The drawing, the deck pages and every PDF are unchanged. The light theme gets the same corners and headings.<br><br><strong>21.09</strong> <b>Selecting a frame no longer fills the side panel.</b> What you select reads quietly in the bottom-left corner of the drawing instead, like the statistics in Blender: one frame shows its code, letter, size, centre height above the floor, distance from the left, frame, mat, location, title and artist, with <b>Change frame</b> and <b>Details</b> (Items, with a button back); several show how many, their letters and their overall size; nothing selected shows the wall's size and how many frames are on it. It never prints. Sizes, location, title and artist are edited in Items, under Details.<br><br><strong>21.08</strong> <b>Guides tab, tidied.</b> The <b>Show</b> on the Layout Guides switch is bigger and easier to read. <b>Tight gaps: Leader | Dashed</b> is two small buttons instead of a bar across the panel. <b>Typical gap</b> moved to <b>This wall</b>, where it belongs (it is that wall's setting), with Leave matching gaps unlabelled under it and a line saying what it is doing: what the page note will say, and that gaps of that size have no number. The empty box no longer shows a grey 3 that looked like a value.<br><br><strong>21.07</strong> <b>Build accurate page works again on every page.</b> On a page other than a spec page (Process / Timeline, a breaker, the cover) it finished the picture and then showed Farmhand hit an error, from a slip in 21.06. Fixed.<br><br><strong>21.06</strong> <b>A spec page's panel fits on one screen.</b> The controls sit in three groups that say what they reach: <b>On this page</b> (Show on page, Long wall drawing, Add text box), <b>Pages</b> (the elevation breaker, Share a page with) and <b>Whole deck</b> (the deck's layout and units). Point at a setting under On this page and the part of the page it changes is outlined, so you can see what it does before you click. The piece card is gone from Deck Studio: the page already prints the size and frame, and Edit in Items, on the line under the code, opens everything else. <b>The elevation breaker is an on/off switch</b>, like Show on the Elevation guides; turned on, it says This piece only or Every set, with Elevation only and the wallcovering / window film option under it. <b>Revert to live preview is gone</b>: the page you see is already the live render, so it did nothing.<br><br><strong>21.05</strong> <b>Change it on the page.</b> On a spec page, point at the picture and <b>Change frame</b> and <b>Replace image</b> (<b>Add image</b> when it has none) come up right on it; drop an image file on a piece to put it in that frame. The piece panel on the right is shorter for it: no width and height (the page prints them) and no frame row. <b>One elevation breaker control.</b> A spec page had two tick boxes for breakers, one for this piece and one for the whole deck, with nearly the same words. They are one row now: <b>Elevation breaker page: Off, This piece, Every set</b>, with Elevation only and the wallcovering / window film option under it. <b>No flash while a page updates.</b> A change used to blank the page for a moment two or three times while it redrew; the picture on screen now stays up until the new one is ready.<br><br><strong>21.04</strong> <b>The workbench fits on one screen.</b> The page and its numbered list now sit side by side, so every number on the page and what it means are in view together, and the workbench stays put while you scroll the settings on the left. Point at a number anywhere (on the page, in the list, or on a setting on the left) and the same number lights on the page. Style and How it connects are buttons at the top of the workbench instead of sections stacked above the page. On a narrow window the list sits under the page.<br><br><strong>21.03</strong> <b>The workbench looks like the real thing.</b> Every page on the Project tab's workbench is now drawn on one sample project instead of grey blocks: a five-piece salon wall (ART.001 A to E) framed in real library mouldings (Michelangelo black, walnut and gold leaf), with sample paintings, hung in the lobby of a sample floor plan. Spec and group pages show the real frame corner and profile photos, the wall thumbnail and the plan crop with its red box. The breaker and install guide show the wall with its dimensions, letters, notes, legend and plan; the floorplan page shows pins, wall lines and the key; the frames page lists six library frames even when your project has none, and steps through 1, 2, 3 and 4 columns so you can see what the Columns setting does (it never changes your deck). <b>How the pages connect</b> explains where each page gets its content: <b>Items</b> (sizes, frames, mats, images) feeds the spec, group and frames pages, <b>Walls</b> feeds the breakers, install guide and every Elevation thumbnail, and <b>Floorplan pins</b> feed the floorplan page and every Floorplan thumbnail, one pin per placement (a set's pieces, and its options, share one). Point at one to light its numbers on the page; click to go there. The tags now sit on the part they describe, and a tab is dimmed when your deck has none of that page.<br><br><strong>21.02</strong> <b>The Project tab is a workbench.</b> The right side no longer repeats your pages one at a time. <b>Style at a glance</b> shows titles, subheadings, body, captions and spec text in their real face, size and colour, and changes as you change Type defaults. <b>Automated pages</b> has a tab for each page Farmhand builds for you: Spec page, Group A/B/C, Elevation breaker, Install guide, Floorplan and Frames. Each is drawn large with numbered tags on it, and the same numbers sit on the settings on the left (1 Type defaults, 2 Footer and branding, 3 Units, 4 Spec pages, 5 Frame effects; 6 is the page's own panel and 7 the wall's Guides). Point at a tag to light its line under <b>What shapes this page</b>; click it, or Show, to jump to that setting. Spec and group pages are drawn on a sample piece so every part shows, even on an empty project. A page your deck does not have yet is dimmed and says how to get one; an install or breaker page shows its picture from the Pages tab, or a sketch until it has one. Hand-made pages (cover, narrative, thank you) are on the Pages tab.<br><br><strong>21.01</strong> <b>A tidier screen.</b> <b>The views are Deck, Items and Walls</b> (Items is the Frame Dashboard, Walls the Elevation view; the tips say so). <b>Per piece, Group A/B/C and Install guide moved to the Project tab</b>, under Presentation type, as Spec pages; a page's panel says which in one line with <b>Change</b>. On breaker and install pages there is <b>one</b> Apply changes to (the notes had a second), reading All breaker pages on a breaker, and <b>Installation notes fold to one line</b> saying how many are on. Tick boxes in Deck Studio's panel read as normal sentences instead of clipped capitals, and Show on this page is one column. <b>A frame row on the Walls tab</b> shows its letter, code and switch; the six action icons come up when you point at the row or select the frame (always shown on a touch screen). <b>The next step sits in the header</b> instead of over the page. <b>Typical gap</b> in Layout Guides, Dimensions: set the gap most pieces share and tick <b>Leave matching gaps unlabelled</b>; those gaps lose their numbers, any other gap keeps its own, and the page prints Typical spacing between frames is 3 inches unless dimensioned otherwise. The right panel's tabs now say <b>Page</b>, <b>Templates</b> and <b>Layers</b>.<br><br><strong>21.00</strong> <b>Layouts as an overview, and no flash while a page updates.</b> The breaker page's Layout is a dropdown again; the eight picture buttons from 20.97 are now a read-only sheet behind <b>See all layouts</b> beside it: a sketch of every arrangement (the drawing alone, with a legend, with the plan, notes left or right, a full install sheet, full width), the controls that make each one, and the one this page uses marked. The layout setting that turned notes off is gone with the buttons (a page can still leave deck notes off under This page). A page that is redrawing after a change keeps showing its last picture until the new one is ready, instead of flashing the outline, a blurred thumbnail or Updating this elevation drawing.<br><br><strong>20.99</strong> <b>Leader or dashed, your pick.</b> A spacing number too big for its gap can go on a thin leader (the line stays in the gap) or <b>dashed</b> (the line moves out past the pieces, with dashed lines back to them). <b>Tight gaps: Leader | Dashed</b> in Layout Guides, Dimensions, converts every number on the wall. Select a number and a Leader | Dashed switch under it changes just that one, so a wall can mix them; the panel says how many are set by hand. Dashed lines are placed before any leader, so a leader no longer takes the space a dashed line needed, and a gap between two stacked pieces, with no clean dashed spot, keeps its leader unless you set it dashed yourself. Reset dimension positions clears the per-number choices.<br><br><strong>20.98</strong> <b>Done no longer leaves the page small.</b> Coming back from editing a wall could show the deck page at a small fixed size until you pressed the preview button: the page was sized while Deck Studio was still hidden. The page now re-fits whenever the space around it changes, not only when the window is resized.<br><br><strong>20.97</strong> <b>A breaker page shows what it can be.</b> The breaker page's Layout dropdown is now <b>Page layout</b>: a small picture of each arrangement, so you can see where things go before picking. The drawing alone, + Legend, + Plan, Legend + plan, Notes left, Notes right, Full sheet (legend, notes and plan) and Full width. Click one and the page takes it; the legend, plan and note controls below still fine-tune. A layout without notes leaves them off that page without unticking them; one with notes, on a deck with none ticked, adds the hang-height and verify-on-site notes. Also fixed: changing a setting on a breaker or install page could leave it reading Updating this elevation drawing until you clicked away; it now redraws in place.<br><br><strong>20.96</strong> <b>Settings tabs are icons.</b> Units, Frame effects, Elevations and Display in Settings are now a ruler, a shadowed frame, a wall and a screen. Hover one for its name.<br><br><strong>20.95</strong> <b>The view tabs are a switcher.</b> Now that a wall can be edited from its deck page and a piece from wherever it is selected, the tabs along the top are just which job you are on: slimmer, with no dividers, and a key away. <b>Alt+1</b> Deck, <b>Alt+2</b> Frame Dashboard, <b>Alt+3</b> Elevation (also in the keyboard shortcuts list).<br><br><strong>20.94</strong> <b>Everyday fields first.</b> The Frame Dashboard opens on the fields used every day: code, image code, level, product, location, size, frame width, frame and mats. Quantity, sector, frame depth, rabbet, opening, bleed, print file, hardware and notes are one click away under <b>Show all fields</b> (also in Settings, Display), remembered on this computer. Nothing is removed: the hidden fields still fill in and still print. The Guides tab's <b>Heights from</b> row waits behind the same switch.<br><br><strong>20.93</strong> <b>Edit a piece where you see it.</b> Select one frame on a wall and its piece shows at the top of the Elevation side panel: width, height, location, title, artist and frame. Type a size and the frame changes on the wall; <b>Change frame</b> opens the frame library for it without leaving the wall. On a one-piece spec page the same panel leads Deck Studio's Page tab, and the page redraws as you change it. <b>All details in the Frame Dashboard</b> opens the rest, with a button there to come straight back.<br><br><strong>20.92</strong> <b>Edit a wall from the deck page.</b> In Deck Studio, double-click an empty part of the drawing on a breaker or install page (or click the small elevation on a spec page) and the wall opens full size right there: the view tabs and wall list step aside, and a bar under the wall says which wall and which page you are editing. Move frames, dimensions, anything; <b>Done</b> brings you back to the same page, redrawn with the change. A single click on the drawing still selects and draws as before.<br><br><strong>20.91</strong> <b>Bigger buttons and text.</b> Settings (the gear in the header) has a <b>Display</b> tab: Normal, Large or Larger makes the panels, buttons, tabs, dialogs and text bigger on this computer. The walls, deck pages and PDFs are not touched, so a bigger screen never changes a drawing. The header shrinks back just enough to fit a narrow window.<br><br><strong>20.90</strong> <b>Dimension numbers stay off the art.</b> When a spacing number is too big for its gap (a 2" gap in a stack), the dimension line now stays in the gap and only the number moves, on a thin leader, the way AutoCAD and Revit do it. The leader runs out through the gap and, when frames sit close on both sides, turns once in the space between them to reach open wall. Drag the number with its arrows and the leader follows; F mirrors it to the other side. Extension lines and leaders are now broken where they cross a frame, so a dimension pulled past a piece no longer strikes through it. The number's hover tip is shorter, so it no longer covers the number beside it. Reset dimension positions puts numbers back where the drawing places them.<br><br><strong>20.89</strong> <b>Layout Guides, tidied.</b> Showing or hiding every guide is a <b>Show</b> switch on the Layout Guides header, and <b>G</b> flips it; it was a bright bar reading My guides off. <b>Reset dimension positions</b> is a small reset icon on the Dimensions row, and says so when it has run. The This wall tick boxes (Baseboard, Hang height, Wall centre line) are no longer in capitals. Nothing in a saved project changes.<br><br><strong>20.88</strong> <b>Auto space is a tile.</b> It sits with the other Dimensions buttons at the same size instead of a long bar across the panel. A dashed edge marks it as a one-off action rather than a show/hide, and its caption reads Clear spacing once a wall has spacing.<br><br><strong>20.87</strong> <b>Type a gap, and a tape measure.</b> Double-click a spacing or edge-gap number on the wall and type the size you want: the frame on the far side moves to make it so, the way SketchUp and Revit let you type a distance instead of dragging until the number reads right. Grouped or selected frames move together. Inches, feet and inches (1'6"), fractions (3 1/2) and a typed unit (10cm) all work. New <b>Tape</b> tool (<b>T</b>, in the tool bar under Measure): click two points to read the distance across, up or down, and direct, without drawing a line; it snaps like Measure and never prints.<br><br><strong>20.86</strong> <b>Layout Guides, trimmed.</b> Lines and Free lines are one <b>Lines</b> button that shows or hides every line you drew (measurement lines and free lines, CL and level lines). <b>Auto space</b> is a labelled button under the Dimensions tiles, since it adds or clears spacing rather than showing it, and it says which it will do. <b>EQ</b> on spacing moved to Elevation settings (the gear), as a tick box under Dimensions. Grid and Centers are in a <b>Drafting aids</b> group that starts folded. One <b>My guides</b> switch hides every guide and brings back exactly the ones you had on; All on / off is gone, since it also lit the grid, centres and outlines. Nothing in a saved project changes.<br><br><strong>20.85</strong> <b>Sourced Object is its own product.</b> It used to draw and spec as Framed Art. Now it has a width, a height and a <b>Depth</b>, <b>Hardware (custom)</b>, and no frame, mat, glass, mount, backing or bleed; its spec reads Application, Hardware and Overall Dimensions (W x H x D). On a wall, and in every export, it is a dashed outline until a photo of the object is dropped on it. A <b>Sourcing</b> panel follows the studio's FSO tracker: Source (approved shops suggested), Purchasing link with an Open button, Lead time, Cost each (the same quote Production prices with), In stock (under 10, or fewer than the walls need, is flagged) and Alternatives. Preflight lists an object with no link or no cost, and the Production pack's Purchases sheet now uses the tracker's columns with the design half filled in. Also: nine em dashes written as HTML entities are gone from option text and tooltips.<br><br><strong>20.84</strong> <b>Sixteenths stay sixteenths, and Continue keeps your units.</b> Sizes were rounded to three decimals as they were stored, so a 13/16" rabbet became 0.813 the moment a frame was picked, and a 24-1/16" piece became 24.063 the next time anything on it was edited. They are kept exactly now, and a project with values the old rounding changed is put back when it opens. <b>Continue</b>, a restored version and undo now bring back the units the numbers were in: a centimetre project used to come back reading its sizes as inches. The Project Code example no longer runs out of its box.<br><br><strong>20.83</strong> <b>Leftover code cleared out.</b> 82 functions nothing in the app could reach any more are gone (about 800 lines): the old + LAYOUT and + SET buttons' chooser (options are made in Deck Studio), the toolbar fit and align menus, the dimension drag handles from before the current ones, and thin wrappers left by earlier redesigns. Nothing you can click changes. A new check fails the build if a function is left with no caller.<br><br><strong>20.82</strong> <b>Works with no signal, everywhere.</b> Elevation PNG export, the Oswald display type and the scale figure no longer download from the internet: they ship with the app and are kept on the device, so PNG export works on a site with no signal the first time. Prompts, tooltips and Preflight messages lose their long dashes. Tidy-up: a duplicate JSZip copy is gone, npm test runs the suite, and the README says what the app is.<br><br><strong>20.81</strong> <b>Project folders on your computer, filed like Dropbox.</b> <b>Set up my work folder</b> (once) finds or makes 00 ACTIVE PROJECTS in Documents or wherever you pick. <b>New project folder</b> takes the client and project folder names from Dropbox and optional levels (01-04, with ARTWORK and EGD folders if you want them) and builds the studio template, showing every folder as new or already there before Create. Existing folders are reused, even with slightly different names, and nothing is replaced. Pick an existing client or project folder to start from there. Farmhand <b>never writes into Dropbox</b> and refuses a folder that looks like it. New project also asks for the <b>Job code</b> (like BEYE-HILT-WAIL-2024, filled into the Project code so PDF names come out right). Choose a level to save into and the project is saved in its 06. FARMHAND, and deck PDFs go to its 01. PDF. Chrome and Edge on Mac and Windows; Safari downloads the folders as a zip.<br><br>
 <strong>20.80</strong> <b>18 new moodboard templates.</b> Templates > Moodboard has the studio's real moodboard layouts, measured from 144 pages across 27 projects: Bleed Mosaic (with or without artist captions), Inset Mosaic, Framed Row 3-Up and 4-Up, Featured Artists 4-Up, Even Grid 2x3, Free Collage + Notes, Gallery Wall, Hero + Stack, Reference Inset + Feature Artworks, Narrative Split, Style Wall, Palette Strip + Interiors, Keyword Overlay, Object Curation, Concept Columns and Material Bands. Each one uses the house heading, keyword line and image area, so pages made from different templates line up. The disclaimer on the older moodboard templates now reads "reference only" (it said "refernence").
 <strong>20.79</strong> Help's Video guides has <b>7. Preflight and Generate PDF</b>. Fixed while filming it: Preflight's <b>Page</b> button opened Deck Studio on the Project tab instead of the page; it now opens that page on the Pages tab. Preflight's spelling check no longer lists the starter deck's own filler text (a new project showed dozens of "possible misspellings" nobody wrote); text you have edited is still checked. The PDF carries its file name as its title, so the preview, Acrobat and Preview show <b>261119.Project.V1</b> instead of a random id.<br><br><strong>20.78</strong> In Help's <b>6. Deck Studio pages</b> video, the split screen now shows the Project tab's Include pages on the left and the Pages rail on the right: untick a page and its thumbnail leaves the deck.<br><br><strong>20.77</strong> Help's <b>6. Deck Studio pages</b> video is rebuilt and longer (about 80 seconds): the four Deck Studio buttons, adding a page with <b>+</b> and turning it into Keywords, a dark page, Group A/B/C, an elevation breaker, making your own template category, and a split screen of Include pages beside the page preview. Fixed while filming it: a spec page could show an old render (a default black frame and no artwork) after a piece was changed outside the Frame Dashboard, and Frame Recommendations could show old frames, until something rebuilt every preview; previews are now keyed on the piece itself. A new elevation breaker could say <b>Elevation capture failed</b> while the wall was only busy being drawn for another page; it now waits its turn. A page added with <b>+</b> takes the name of the template you apply (Keywords instead of New Page). The spec page panel says <b>Presentation layout (whole deck)</b>, and when one set differs from the deck (its own <b>One page</b>) it says so under the set.<br><br><strong>20.76</strong> Help's Video guides has <b>6. Deck Studio pages</b>: edit text on a page, drag a page in the rail, put a set on one page, and choose the presentation type and the pages it includes, in 30 seconds. Fixed while filming it: a page edited on the Pages tab (a retyped cover heading) still showed its old words in the Project tab's page preview until <b>Refresh preview</b>; the preview now redraws when you open the tab.<br><br><strong>20.75</strong> Help's Video guides has <b>5. The Elevation, start to finish</b> (about 2 minutes, in chapters): adding frames to a blank wall, spacing tips, every guide on the Guides tab, dragging the figure and dimensions clear of the art, a 7-piece salon hang, the Wall, Context and Glass tabs, and Elevation settings. Video 4 was re-recorded with a corrected caption.<br><br><strong>20.74</strong> <b>Spacing shows the gaps when you switch it on.</b> On the Elevation tab, Guides, <b>Spacing</b> on a wall with no gaps picked now dimensions every gap between neighbouring frames (the same as <b>Auto space</b> for that wall). It used to show nothing until a gap was picked with the letter chips on the Art tab; the chips still add or remove single gaps.<br><br><strong>20.73</strong> Help's Video guides has <b>4. Lay out the wall</b>: even gaps, hang height, centring, and the dimensions the install page prints, in 30 seconds. A gap is dimensioned by picking the next frame's letter on the Art tab, with <b>Spacing</b> on in Guides.<br><br><strong>20.72</strong> Help's Video guides has <b>3. Spec a piece</b>: on the Frame Dashboard, the overall size, a moulding from the frame library, the mat and the artwork, in 30 seconds.<br><br><strong>20.71</strong> <b>The footer updates as you type it.</b> In Deck Studio's <b>Project</b> tab, the page preview now shows the footer change the moment you type the Project Name, Project Code, Location or Version (it used to wait for <b>Refresh preview</b>). The footer reads: page number, PROJECT NAME – LOCATION | CODE.VERSION. Help's Video guides has a new one: <b>0. Start a new project</b>.<br><br><strong>20.70</strong> <b>Video guides in Help.</b> Help has a new <b>Video guides</b> section with short screen recordings: <b>1. Build the floor plan</b> (upload the plan, pin a placement, draw its wall line, pick a triptych) and <b>2. Add the client elevation</b> (add the sheet, crop what prints, scale it off a printed dimension, fit the art wall, measure the art). The Floor plan guide's Start here tab opens with the first one. They are recorded by Farmhand itself on a made-up hotel, so they can be re-made whenever the screens change.<br><br><strong>20.69</strong> <b>Build your own code style.</b> Categories tab, Item codes, <b>Build your own code…</b> (or Custom in the menu) opens the <b>code builder</b>: put a client's code together from parts, Category, Level (L1, 1 or 01), Plan fields you name yourself (Sector, Zone, Building, Wing...; up to four, each with its own letters such as S or Z), Fixed text and the Number (1, 01 or 001), with the separator you want between each. Drag a part by its grip to move it. A live preview and a table of plans, one column per plan field, show the first code on every plan. <b>Start from</b> has House, Category + number, Level, Level + Sector, Level + Zone and Building + Level. To turn Sector S16 into Zone Z16, rename the part and change its letters. A plan named Level 02 | Building A fills Building A by itself, and + Add code on a plan with no value asks once and keeps it. Item codes shows a column for each new field. The Floor plan guide's Code styles tab explains it, with examples from other kinds of projects.<br><br><strong>20.68</strong> <b>The floor plan says what to do first, and how codes are made.</b> The Items tab on a floor plan page now opens with <b>Set up this floor plan</b>: three steps that tick themselves off. <b>Plans</b> (one plan page per level, or per sector; <b>Plans…</b> opens the markup tool), <b>Code style</b> (<b>Codes…</b> goes to Item codes) and <b>Add and pin</b> (how many on this plan still need a pin, and <b>Show them</b>). It folds to one line once all three are done. Its <b>Guide</b> button opens the <b>Floor plan guide</b>, a small window that stays beside your work: Start here, Plans and sectors, Code styles (which to use for which kind of deck) and the Ford Hub L01 deck as a worked example; it is in Help too. Item codes on the Categories tab says what it does, says when to use the style you picked, and has <b>Which style?</b>. A plan named <b>Level 01 | Sector 10</b> now takes sector 10 the moment you name it (it used to wait until the project was opened again). <b>Size</b>, <b>Sketch</b> and the rate card line are off the floor plan: they are a PM's budget tool, and now appear only after <b>Budget sketch on the floor plan</b> in Production, Pricing (<b>Done budgeting</b> puts them away). The Categories tab's Quick set buttons read <b>Product types</b> and <b>Tiers</b>, so they fit.<br><br><strong>20.67</strong> <b>Fit the crop and the art wall with handles, and a clearer Client elevation panel.</b> The client sheet window no longer asks for one-shot clicks. <b>Crop the elevation</b> opens with a red box: drag it onto the elevation, drag its handles to trim, or drag on the sheet for a new box. In <b>Scale</b>, drag either end of the measure to fine-tune it. <b>The art wall</b> is now a green box at the wall's current size: drag it onto the wall in the drawing and drag its handles so the bottom edge sits on the floor, or type the width and height. A magnifier follows the handle you drag, and the arrow keys nudge (Shift for ten). On the Elevation tab, Wall tab, the Client elevation panel shows <b>Calibrated</b> or <b>Not calibrated</b> at the top and has one button, <b>Edit crop, scale &amp; wall</b>, which reopens the window with everything where you left it (a picture added on its own opens the same way). Page settings are grouped under <b>On the page</b>; the numbers and Place by hand are under <b>Advanced</b>. The red handles round the print area on the wall are gone (crop in the window instead); the wall-size handles stay. <b>Add a cropped image instead</b> is now a readable button.<br><br><strong>20.66</strong> <b>Crop the client drawing on the wall, give it a grey border, and drop a sheet straight in.</b> On the Elevation tab, Wall tab, a drawing that prints whole has <b>Crop the print area</b>: the whole sheet appears faded on the wall with the print area as a red box; drag an edge or corner to trim it (a long elevation trimmed down prints bigger, so its dimensions read), drag inside to slide to another part, then <b>Done cropping</b>. It is cut again from the full sheet, and the scale never changes. Or skip the button: the dashed box on the wall has <b>handles</b>; grab one, drag, and let go. The wall has handles too, on its right edge, top edge and top-right corner: drag to size the wall (quarter inches; the left end and the floor stay put). <b>Grey border</b> puts a thin light grey line round the drawing on the page, like the plan border (on by default; untick per wall, or <b>All walls</b>). Drag a sheet image from Finder onto the Client elevation panel to add it.<br><br><strong>20.65</strong> <b>Add the client's full sheet, pick the elevation on it, and calibrate: always.</b> On the Elevation tab, Wall tab, <b>+ Add client sheet</b> takes the whole elevation sheet as it came (a PNG or JPG of the PDF page) and opens it full screen in three steps: <b>Pick the elevation</b> (drag a box round it; the box is exactly what prints on the page), <b>Scale</b> (click both ends of a dimension printed on the drawing and type it, 11'-0" or 132"), and <b>The art wall</b> (click the floor at the wall's left and right ends, then the ceiling). Finish puts the drawing on the wall to scale, its floor on the wall's floor, and can set the wall to the drawing's size. The sheet is kept whole in the project; <b>Re-crop or recalibrate</b> reopens it, and other walls can <b>Use a sheet in this project</b> without adding it again. On the Elevations tab a dashed red box shows what <b>prints on the page</b>. <b>Calibration is required:</b> a client elevation added any way is marked <b>Not calibrated</b> (a red banner on the wall, Preflight lists it) and cannot be shown in the deck until it is. <b>Calibrate</b> now says on the wall what to click, draws the line it measured, and stops after two clicks.<br><br><strong>20.64</strong> <b>Frames printed as outlines show what's inside them again.</b> On a wall set to <b>Frames as outlines</b>, the install page printed empty black boxes with the client drawing showing through, while the Elevations tab showed the grey blocks lettered A, B, C. Each outline now has a white inside with the grey block and its letter when Wireframe is on, or the artwork once it's placed, the same as the Elevations tab. The frame itself is still a plain black outline with no shadow.<br><br><strong>20.63</strong> <b>The client elevation is cropped to the wall in the editor too, and the caption is plain Elevation again.</b> On a wall whose client elevation prints cropped to the wall, the Elevations tab now crops it at the wall the same way, so the editor shows what the page prints (the whole image still shows while you Place or Calibrate it). The caption under the drawing reads just <b>Elevation</b>; the source sheet is only added when you type one on the Wall tab.<br><br><strong>20.62</strong> <b>A wall page can print the client's whole drawing, with the art as outlines.</b> On the Elevation tab, Wall tab, once a client elevation is <b>Shown in deck</b>: choose <b>Print the whole drawing</b> to print everything you placed (the doors, returns and cabinets either side of the art wall) instead of cutting it off at the wall, so the install team sees the wall in its room and a wrong elevation is easy to spot. Beside it, <b>Frames as outlines</b> prints each piece as a plain black outline so the drawing reads through. The caption under the drawing now names the source sheet (Elevation \u00b7 AI4101-02), read off the drawing's name; type your own, or clear it to print just Elevation. <b>All walls</b> sets the drawing and the frame style on every wall at once.<br><br><strong>20.61</strong> <b>A border on a picture box now prints in the PDF.</b> A stroke set on an image box (a plan, a site photo) showed in Deck Studio but was left out of the exported PDF; it now prints in the same colour and weight.<br><br><strong>20.60</strong> <b>A thin grey border round the plan on floorplan pages.</b> A plan cropped to a section used to end in lines running off into space; a light 0.5 pt grey line round it now shows the crop is on purpose. It is on by default. To turn it off, open a floorplan page in Deck Studio, Plan tab: untick <b>Border round the plan</b> for that page, or use <b>All plans</b> to switch it on or off on every floorplan page at once.<br><br><strong>20.59</strong> <b>The red ELEVATION REQUIRED stamp no longer runs into the plan, and you can click it.</b> On a wall page, a note under the stamp that wraps to two lines now lifts the stamp up instead of growing down into the floor plan thumbnail. In Deck Studio, click the stamp for three choices: <b>Edit the note on this wall</b> (opens the wall in Elevations with the note ready to type), <b>Remove Elevation required</b>, or <b>Make it a movable note on this page</b>, which turns this page's stamp into two ordinary notes you can drag, nudge and retype (the wall's own stamp steps aside on that page).<br><br><strong>20.58</strong> <b>A client or brand logo uploaded as an SVG prints sharp at any zoom.</b> If the logo is one colour, the footer draws it as shapes, the same way it draws the Farmboy logo: in its own colour on light pages, white on dark ones. Logos exported from Illustrator work, rounded corners, circles and transforms included. An SVG with more than one colour, outlines (strokes), gradients, clipping masks or embedded pictures prints as a picture, as before. PNG and JPG logos still print as pictures; for the sharpest footer, upload a one-colour SVG.<br><br><strong>20.57</strong> <b>The Farmboy logo in the PDF is now vector.</b> It used to go in as a picture, which some PDF viewers drew with jagged edges at normal zoom (zoomed in it looked fine). The footer and cover logo are now drawn as shapes, so they stay sharp at any zoom, in any viewer and in print. A client or brand logo you add to the footer is now smoothly scaled to print size when it's added, instead of going in at full upload size, and its white version on dark pages keeps soft edges instead of a stair-stepped outline.<br><br><strong>20.56</strong> <b>Order workbook: one Excel file a PM can start the purchase order from.</b> Frame Dashboard, Export menu, <b>Order workbook (Excel)</b> (also on Production, Pricing). The first tab is a Farmboy-branded order sheet: our logo, the project and client, yellow cells for the PM (Salesforce opportunity, PO, status, dates), then every piece with its picture, item and image code, title, location, sizes, frame, mat, glass, paper, vendor, quantity and prices, with totals that stay live in Excel (shipping, installation and tax are yellow for the PM). The second tab is the Salesforce SF Import Template, its 11 columns at the top and nothing else, so it can be imported as it stands or saved as a CSV; the third is the Vendor codes list. The Salesforce CSV button still works and matches the tab line for line.<br><br><strong>20.55</strong> <b>Clicking a pin on a floor plan highlights it instead of opening its spec page.</b> In Deck Studio, a click on a pin lights it up along with its line in the legend, so a small nudge while moving a pin no longer jumps you to the spec page. The highlighted legend line gets a diamond grip on the left (drag it up or down the list) and up and down arrows on the right (move it one place per click). The pin number and the legend update together and stay highlighted as the code changes. Click the legend line itself to open the spec page. Click the picked pin again, click empty plan, or press Esc to let it go. Hover a legend line to see its pin. Pins in the exported PDF still link to their spec pages.<br><br><strong>20.54</strong> <b>The Coding cheat sheet opens as a popup.</b> The <b>Coding cheat sheet</b> button at the top of Help (or <b>Open as a popup</b> in its Reference section) opens the sheet in a small window that floats over your work and stays open: drag it by its title bar, pick a part from its tabs (naming supporting files, art types, public domain sources and rules, remixing, new asset codes, spec page fields), close it with the x or Esc. Supporting file names now say why the date is the drawing set's: a client's updated set shows at a glance which plan or elevation is current.
 <strong>20.53</strong> <b>The studio's Coding cheat sheet is in Help.</b> Help > Reference has a <b>Coding cheat sheet</b> section: how to name supporting files (PLAN, ELEV, REND, MOCK, FINISH, FRAME and REF codes), the art types and their image codes with Medium or Application, the approved public domain sources, the public domain and Creative Commons rules, which assets can be remixed and under what code, how a new asset is coded, and what each spec page row holds.
@@ -57638,31 +57978,7 @@ function alignToHangHeight() {
     pushHistory();
 }
 
-// Per-frame quick alignment: snap ONE frame's OD center to the hang line.
-// Independent of selection/grouping — operates on the indexed frame only.
-// Used by the per-frame "snap to hang" icon button in the ABC panel.
-function snapFrameToHang(idx, e) {
-    if (e) e.stopPropagation();
-    const f = elevFrames[idx];
-    if (!f) return;
-    const hangY = getHangHeight();
-    f.y = hangY - f.h / 2;
-    drawElevAll();
-    pushHistory();
-}
-
-// Per-frame quick alignment: snap ONE frame's horizontal center to the wall's
-// horizontal center. Independent of selection/grouping. Used by the per-frame
-// "snap to wall center" icon button in the ABC panel.
-function snapFrameToWallCenter(idx, e) {
-    if (e) e.stopPropagation();
-    const f = elevFrames[idx];
-    if (!f) return;
-    const wallW = parseFloat(document.getElementById('wallW').value) || 1;
-    f.x = (wallW - f.w) / 2;
-    drawElevAll();
-    pushHistory();
-}
+// 21.39: the per-row Snap to hang / Snap to wall centre buttons are gone; Align & space does both.
 
 // #export-wrap's padding, as {x, y} totals (both sides summed). The fit-to-
 // window scale in drawElevAll has to subtract exactly this or the fitted
@@ -59264,6 +59580,15 @@ function makeElevDraggable(el, idx) {
         // Capture modifier state at mousedown time. By mouseup the user may
         // have released the keys; we want the state at the moment of click.
         const isModifierClick = e.ctrlKey || e.metaKey || e.shiftKey;
+        // 21.43: a single frame dropped on another art frame swaps their pictures; remember where
+        // it started so it can go back.
+        const _swapFrom = (typeof idx === 'number' && elevFrames[idx]) ? { x: elevFrames[idx].x, y: elevFrames[idx].y } : null;
+        let _swapTo = null;
+        // 21.44: OPTION-DRAG (Alt) PICKS UP JUST THE PICTURE. "what if I just want to swap the image ... without
+        // moving the frame" (Jordan). The frame stays; a small copy of the picture follows the pointer; let go
+        // over another art frame to swap. A locked wallcovering still takes Alt as before (_elevSwapOk is false).
+        const _picMode = !!(e.altKey && typeof idx === 'number' && _elevPicDragOk(elevFrames[idx]));
+        if (_picMode) _elevPicGhost(elevFrames[idx], e.clientX, e.clientY);
 
         // Suspend highlight transitions during drag — drawElevAll fires many
         // times per second, recreating frame elements each time, and CSS
@@ -59272,6 +59597,16 @@ function makeElevDraggable(el, idx) {
         document.body.classList.add('dragging-frame');
 
         document.onmousemove = function(e) {
+            if (_picMode) {
+                totalMove += Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY);
+                _elevPicGhostMove(e.clientX, e.clientY);
+                const letters = typeof document.elementsFromPoint === 'function'
+                    ? document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest && n.closest('.frame-vis')).filter(Boolean).map(n => n.getAttribute('data-frame-letter')) : [];
+                _swapTo = _elevSwapTargetFor(idx, letters);
+                document.querySelectorAll('#frame-layer .art-swap-target').forEach(n => n.classList.remove('art-swap-target'));
+                if (_swapTo) { const t = document.querySelector('#frame-layer .frame-vis[data-frame-letter="' + _swapTo.letter + '"]'); if (t) t.classList.add('art-swap-target'); }
+                return;
+            }
             let dx = (sx - e.clientX)/elevScale, dy = (sy - e.clientY)/elevScale; sx = e.clientX; sy = e.clientY;
             totalMove += Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY);
             // Drag snap-to-grid increment. User-configurable via the Settings
@@ -59313,8 +59648,19 @@ function makeElevDraggable(el, idx) {
                 else if(multiMove) { elevFrames.forEach((f, i) => { if(i !== idx && f.active && f.selected) { f.x += actualDx; f.y += actualDy; } }); }
                 // Render snap guides (or clear them if no snap is active)
                 renderSnapGuides(activeGuides);
+                // 21.43: the art frame under the pointer, if this drop would swap pictures with it.
+                _swapTo = null;
+                if (!frame.isGrouped && !multiMove && typeof document.elementsFromPoint === 'function') {
+                    const letters = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest && n.closest('.frame-vis')).filter(Boolean).map(n => n.getAttribute('data-frame-letter'));
+                    _swapTo = _elevSwapTargetFor(idx, letters);
+                }
             }
             drawElevAll();
+            if (_swapTo) {
+                const q = (L) => document.querySelector('#frame-layer .frame-vis[data-frame-letter="' + L + '"]');
+                const t = q(_swapTo.letter); if (t) t.classList.add('art-swap-target');
+                const me = elevFrames[idx] && q(elevFrames[idx].letter); if (me) me.classList.add('art-swap-src');
+            }
         };
         document.onmouseup = (upEvent) => {
             document.onmousemove = null;
@@ -59331,6 +59677,11 @@ function makeElevDraggable(el, idx) {
             const dyFromStart = Math.abs((upEvent?.clientY ?? sy) - startY);
             const totalDelta = dxFromStart + dyFromStart;
             const isClick = totalDelta < 3;
+            if (_picMode) {
+                _elevPicGhostEnd();
+                document.querySelectorAll('#frame-layer .art-swap-target').forEach(n => n.classList.remove('art-swap-target'));
+                if (!isClick) { if (_swapTo) swapElevArtwork(elevFrames[idx].letter, _swapTo.letter); return; }
+            }
             if (isClick && typeof idx === 'number' && elevFrames[idx]) {
                 if (isModifierClick) {
                     // Multi-select: toggle THIS frame, leave others alone
@@ -59346,6 +59697,11 @@ function makeElevDraggable(el, idx) {
                 // Selection state is NOT pushed to history — it's pure UI state,
                 // not project data. Undo should restore the position of frames,
                 // not what was selected.
+            } else if (!isClick && typeof idx === 'number' && _swapTo && _swapFrom && elevFrames[idx]) {
+                // 21.43: dropped on another art frame: back to where it started, then trade pictures
+                // (swapElevArtwork pushes the one history step).
+                elevFrames[idx].x = _swapFrom.x; elevFrames[idx].y = _swapFrom.y;
+                swapElevArtwork(elevFrames[idx].letter, _swapTo.letter);
             } else if (!isClick && typeof idx === 'number') {
                 // Real drag moved a frame (or grouped frames). One snapshot for
                 // the whole drag operation — pushed on mouseup so it represents
